@@ -1,0 +1,30 @@
+# DevEco Studio / hvigor
+.hvigor/
+.idea/
+.cxx/
+build/
+**/build/
+oh_modules/
+**/oh_modules/
+local.properties
+*.har
+*.hsp
+*.hap
+*.app
+*.hap.idsig
+
+# Signing materials & secrets — NEVER commit these
+.sign/
+*.p12
+*.cer
+*.p7b
+*.pem
+*.jks
+*.keystore
+sign-config.json5
+
+# OS / logs / misc
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

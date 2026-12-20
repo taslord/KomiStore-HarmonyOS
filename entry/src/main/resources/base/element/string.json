@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Komi Store 鸿蒙版"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "GitHub 开源应用商店"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Komi Store"
+    }
+  ]
+}

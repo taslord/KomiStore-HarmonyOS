@@ -1,0 +1,382 @@
+import {
+  COLOR_ACCENT,
+  COLOR_BAD,
+  COLOR_CARD,
+  COLOR_CARD_LIGHT,
+  COLOR_OK,
+  COLOR_SURFACE,
+  COLOR_TEXT,
+  COLOR_TEXT_DIM,
+  MirrorDef,
+  MirrorHealth,
+  Settings,
+  cloneSettings,
+  defaultSettings
+} from '../model/Models';
+import { MirrorTester } from '../service/Mirrors';
+import { formatSize } from '../model/Models';
+
+/** 设置页：镜像加速开关、线路选择、测速与自定义代理 */
+@Component
+export struct SettingsView {
+  @Prop settings: Settings = defaultSettings();
+  @Prop health: MirrorHealth[] = [];
+  @Prop testing: boolean = false;
+  onChange: (s: Settings) => void = () => {
+  };
+  onTest: () => void = () => {
+  };
+  onReset: () => void = () => {
+  };
+  onToast: (msg: string) => void = () => {
+  };
+  @State customText: string = '';
+
+  aboutToAppear(): void {
+    this.customText = this.settings.customProxies;
+  }
+
+  private mirrors(): MirrorDef[] {
+    return MirrorTester.allMirrors(this.settings);
+  }
+
+  private healthOf(id: string): MirrorHealth | undefined {
+    for (let i = 0; i < this.health.length; i++) {
+      if (this.health[i].id === id) {
+        return this.health[i];
+      }
+    }
+    return undefined;
+  }
+
+  private statusLabel(m: MirrorDef): string {
+    const h: MirrorHealth | undefined = this.healthOf(m.id);
+    if (h === undefined) {
+      return this.testing ? '测速中…' : '未测速';
+    }
+    if (h.ok) {
+      let s: string = '可用 · ' + h.latency.toString() + ' ms';
+      if (h.speed > 0) {
+        s += ' · 约 ' + formatSize(h.speed) + '/s';
+      }
+      return s;
+    }
+    return '不可用';
+  }
+
+  private statusColor(m: MirrorDef): string {
+    const h: MirrorHealth | undefined = this.healthOf(m.id);
+    if (h === undefined) {
+      return COLOR_TEXT_DIM;
+    }
+    return h.ok ? COLOR_OK : COLOR_BAD;
+  }
+
+  private isSelected(m: MirrorDef): boolean {
+    return !this.settings.autoMode && this.settings.selectedMirrorId === m.id;
+  }
+
+  private directStatus(): string {
+    const h: MirrorHealth | undefined = this.healthOf('direct');
+    if (h === undefined) {
+      return 'GitHub 连通性：未检测';
+    }
+    return h.ok ? 'GitHub 直连：可以访问（' + h.latency.toString() + ' ms）' : 'GitHub 直连：无法访问，将自动使用镜像';
+  }
+
+  build() {
+    Scroll() {
+      Column() {
+        Text('设置')
+          .fontSize(24)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(COLOR_TEXT)
+          .width('100%')
+          .padding({ top: 10, bottom: 8 })
+
+        // ===== 镜像加速 =====
+        Column() {
+          Row() {
+            Column() {
+              Text('下载镜像加速')
+                .fontSize(16)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(COLOR_TEXT)
+              Text('下载 GitHub 资源时通过镜像线路加速；启动时自动测速，下载前可查看延时并选线')
+                .fontSize(12)
+                .fontColor(COLOR_TEXT_DIM)
+                .margin({ top: 3 })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Toggle({ type: ToggleType.Switch, isOn: this.settings.mirrorEnabled })
+              .selectedColor(COLOR_ACCENT)
+              .onChange((isOn: boolean) => {
+                if (isOn !== this.settings.mirrorEnabled) {
+                  const s: Settings = cloneSettings(this.settings);
+                  s.mirrorEnabled = isOn;
+                  this.onChange(s);
+                }
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          Divider()
+            .color(COLOR_CARD_LIGHT)
+            .margin({ top: 14, bottom: 14 })
+
+          Row() {
+            Column() {
+              Text('自动选线模式')
+                .fontSize(16)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.settings.mirrorEnabled ? COLOR_TEXT : COLOR_TEXT_DIM)
+              Text('开启：按启动测速结果自动选最快可用线路，失败自动换下一条并续传；关闭：严格只用你手动指定的线路，绝不自动换线。在下载选线面板手动选某条线路会自动关闭此开关；在选线面板选「自动选择线路」会重新开启。')
+                .fontSize(12)
+                .fontColor(COLOR_TEXT_DIM)
+                .margin({ top: 3 })
+                .lineHeight(17)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Toggle({ type: ToggleType.Switch, isOn: this.settings.autoMode })
+              .selectedColor(COLOR_ACCENT)
+              .enabled(this.settings.mirrorEnabled)
+              .onChange((isOn: boolean) => {
+                if (isOn !== this.settings.autoMode) {
+                  const s: Settings = cloneSettings(this.settings);
+                  s.autoMode = isOn;
+                  this.onChange(s);
+                }
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+        }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(COLOR_CARD)
+        .borderRadius(18)
+
+        // ===== 线路列表 =====
+        Row() {
+          Text(this.settings.autoMode ? '线路测速排名' : '选择下载线路（点一下设为指定线路）')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_TEXT)
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .margin({ top: 18, bottom: 8 })
+
+        Text(this.directStatus())
+          .fontSize(12)
+          .fontColor(COLOR_TEXT_DIM)
+          .width('100%')
+          .margin({ bottom: 8 })
+
+        Column() {
+          ForEach(this.mirrors(), (m: MirrorDef, index: number) => {
+            Column() {
+              Row() {
+                Column() {
+                  Row() {
+                    Text(m.name)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(COLOR_TEXT)
+                    if (m.id === 'direct') {
+                      Text('官方')
+                        .fontSize(10)
+                        .fontColor(COLOR_ACCENT)
+                        .backgroundColor('#17384A')
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .borderRadius(8)
+                        .margin({ left: 6 })
+                    }
+                    if (this.isSelected(m)) {
+                      Text('当前指定')
+                        .fontSize(10)
+                        .fontColor('#0B1F2A')
+                        .backgroundColor(COLOR_ACCENT)
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .borderRadius(8)
+                        .margin({ left: 6 })
+                    }
+                  }
+                  .alignItems(VerticalAlign.Center)
+
+                  Text(m.note)
+                    .fontSize(11)
+                    .fontColor(COLOR_TEXT_DIM)
+                    .margin({ top: 3 })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Text(this.statusLabel(m))
+                  .fontSize(12)
+                  .fontColor(this.statusColor(m))
+                  .margin({ left: 8 })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+
+              if (m.template !== '') {
+                Text(m.template)
+                  .fontSize(10)
+                  .fontColor(COLOR_TEXT_DIM)
+                  .width('100%')
+                  .margin({ top: 4 })
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+            }
+            .width('100%')
+            .padding(12)
+            .margin({ bottom: 8 })
+            .backgroundColor(this.isSelected(m) ? '#1B3344' : COLOR_CARD)
+            .borderRadius(14)
+            .border({
+              width: this.isSelected(m) ? 1 : 0,
+              color: this.isSelected(m) ? COLOR_ACCENT : Color.Transparent
+            })
+            .opacity(this.settings.mirrorEnabled ? 1 : 0.5)
+            .onClick(() => {
+              if (!this.settings.mirrorEnabled) {
+                this.onToast('请先开启下载镜像加速');
+                return;
+              }
+              if (this.isSelected(m)) {
+                return;
+              }
+              const s: Settings = cloneSettings(this.settings);
+              s.autoMode = false;
+              s.selectedMirrorId = m.id;
+              this.onChange(s);
+              this.onToast('已指定线路：' + m.name + '（下载时严格使用这条线路，不会自动换线）');
+            })
+          }, (m: MirrorDef, index: number) => m.id + '_' + this.settings.autoMode.toString() + '_' +
+            this.settings.selectedMirrorId + '_' + this.statusLabel(m))
+        }
+        .width('100%')
+
+        Button(this.testing ? '正在测速…' : '立即测速全部线路')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#0B1F2A')
+          .backgroundColor(COLOR_ACCENT)
+          .height(44)
+          .width('100%')
+          .borderRadius(22)
+          .enabled(!this.testing)
+          .margin({ top: 4 })
+          .onClick(() => {
+            this.onTest();
+          })
+
+        Text('测速只会在内存里读取约 2 KB 的测速样本，耗时几秒，不会在手机里留下任何文件。启动时会自动测速一次，结果直接显示在下载选线面板；自动选线模式也按此排名选线。')
+          .fontSize(11)
+          .fontColor(COLOR_TEXT_DIM)
+          .width('100%')
+          .margin({ top: 8 })
+          .lineHeight(16)
+
+        // ===== 自定义代理 =====
+        Text('自定义代理线路')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(COLOR_TEXT)
+          .width('100%')
+          .margin({ top: 20, bottom: 8 })
+
+        TextArea({
+          placeholder: '每行一个代理地址，支持占位符：\nhttps://你的代理.com/{url}\nhttps://你的镜像.com/{ghpath}',
+          text: this.customText
+        })
+          .placeholderColor(COLOR_TEXT_DIM)
+          .fontColor(COLOR_TEXT)
+          .fontSize(13)
+          .backgroundColor(COLOR_CARD)
+          .width('100%')
+          .height(120)
+          .borderRadius(14)
+          .onChange((value: string) => {
+            this.customText = value;
+          })
+
+        Text('{url} 会被替换成完整的 GitHub 下载地址；{ghpath} 会被替换成去掉 https://github.com/ 之后的路径。以 # 开头的行会被忽略。')
+          .fontSize(11)
+          .fontColor(COLOR_TEXT_DIM)
+          .width('100%')
+          .margin({ top: 6 })
+          .lineHeight(16)
+
+        Row() {
+          Button('保存自定义代理')
+            .fontSize(14)
+            .fontColor('#0B1F2A')
+            .backgroundColor(COLOR_ACCENT)
+            .height(40)
+            .borderRadius(20)
+            .layoutWeight(1)
+            .onClick(() => {
+              const s: Settings = cloneSettings(this.settings);
+              s.customProxies = this.customText;
+              this.onChange(s);
+              this.onToast('自定义代理已保存，将参与下次测速与下载');
+            })
+          Button('恢复默认设置')
+            .fontSize(14)
+            .fontColor(COLOR_TEXT)
+            .backgroundColor(COLOR_CARD_LIGHT)
+            .height(40)
+            .borderRadius(20)
+            .margin({ left: 10 })
+            .onClick(() => {
+              this.customText = defaultSettings().customProxies;
+              this.onReset();
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
+
+        // ===== 关于 =====
+        Column() {
+          Text('关于')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_TEXT)
+            .width('100%')
+          Text('Komi Store 鸿蒙版 1.0.0')
+            .fontSize(12)
+            .fontColor(COLOR_TEXT_DIM)
+            .margin({ top: 6 })
+          Text('基于开源项目 Komi Store（Apache-2.0）移植的 HarmonyOS 7 原生版本；应用数据来自 Komi 开源后端 api.github-store.org。')
+            .fontSize(12)
+            .fontColor(COLOR_TEXT_DIM)
+            .margin({ top: 4 })
+            .lineHeight(18)
+        }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(COLOR_CARD)
+        .borderRadius(18)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: 22, bottom: 20 })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16 })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(COLOR_SURFACE)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+  }
+}
