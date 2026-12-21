@@ -1,8 +1,8 @@
-# Komi Store 鸿蒙版（Komi Store for HarmonyOS）
+# Komi 下载（Komi Store 鸿蒙版）
 
 基于开源项目 [Komi Store](https://github.com/komi-store/komi-store)（Apache-2.0）移植的 **HarmonyOS 7（API 26）** 原生应用，使用 ArkTS + ArkUI 编写，**无任何第三方依赖**。
 
-原版 Komi Store 面向 Android / 桌面端，负责「发现 + 安装 + 更新」。HarmonyOS 不允许第三方应用静默安装其他应用，因此鸿蒙版聚焦于「搜索 + 下载 + 导出」：在手机上浏览 GitHub 上的开源软件仓库与 Release 资源，借助多条镜像加速线路把安装包稳定下载到本地，并可导出到「文件」交由系统安装或分享。
+原版 Komi Store 面向 Android / 桌面端，负责「发现 + 安装 + 更新」。HarmonyOS 不允许第三方应用静默安装其他应用，因此鸿蒙版定位为 **GitHub 资源搜索与文件下载工具**，聚焦「搜索 + 下载 + 导出」：在手机上浏览 GitHub 上的开源软件仓库与 Release 资源，借助多条镜像加速线路把文件稳定下载到本地，并可导出到「文件」交由用户自行处理。**本应用不提供应用市场、应用分发或静默安装服务。**
 
 ## 功能特性
 
@@ -29,11 +29,12 @@
   - **自定义代理**：每行一条，支持 `{url}`（完整下载地址）与 `{ghpath}`（去掉 `https://github.com/` 的路径）占位符
   - 下载完成后用系统 SHA-256 对 Release 资产摘要做端到端校验
 - **新下载引擎**：多线程分段下载（Range 请求，最多 3 个连接并行）+ **断点续传**（分片保存在沙箱 `.parts` 目录，切换线路 / 失败重试 / 重启应用后都从已下载字节继续）+ 分片合并与 SHA-256 校验
-- **设置**：GitHub 账号登录/退出、自动选线模式开关、启停镜像加速、线路测速与管理、自定义代理、缓存与沙箱下载文件占用查看及一键清理
+- **设置**：GitHub 账号登录/退出、自动选线模式开关、启停镜像加速、线路测速与管理、自定义代理、隐私政策与开源许可查看、清除本机全部数据、撤回隐私同意
+- **隐私与合规**：首次启动先展示隐私与权限说明，用户点击「同意并继续」前不初始化任何联网、登录、下载或翻译服务；「设置 → 隐私与合规」可随时查看隐私政策与开源许可、清除本机全部数据或撤回同意；完整政策见 [PRIVACY.md](PRIVACY.md) 与 `docs/privacy.html`
 
 ## 界面结构
 
-底部四个标签页：**搜索 / 下载 / 设置 / 我的**，另有仓库详情页、README 标签页、应用内网页浏览页（打开 README 里的普通链接）、下载选线面板与 GitHub 网页登录面板。应用全面适配 HarmonyOS 7 真机状态栏与安全区，底部标签栏不会被手势条或屏幕圆角遮挡。
+底部四个标签页：**搜索 / 下载 / 设置 / 我的**，另有仓库详情页、README 标签页、应用内网页浏览页（打开 README 里的普通链接）、下载选线面板、GitHub 网页登录面板、首次启动隐私弹窗，以及本地隐私政策 / 开源许可查看页。应用全面适配 HarmonyOS 7 真机状态栏与安全区，底部标签栏不会被手势条或屏幕圆角遮挡。
 
 ## 目录结构
 
@@ -53,9 +54,13 @@ KomiStore-HarmonyOS/
 │   │   ├── MirrorFeed.ets           在线线路订阅（从仓库 mirrors.json 拉取并缓存）
 │   │   ├── Translator.ets           README 本地离线中文翻译（内置词库 + 短语表，不联网）
 │   │   ├── SettingsStore.ets        设置持久化
-│   │   └── DownloadManager.ets      下载队列、分段续传、线路切换、SHA-256 校验
-│   ├── view/                        搜索 / 详情 / README / 下载 / 设置 / 我的 / 选线面板 / GitHub 登录面板
-│   └── resources/rawfile/           dict_en_zh.txt 离线词库；readme.html + markdown-it.min.js + purify.min.js 本地 README 渲染
+│   │   ├── PrivacyStore.ets         隐私政策同意状态本机持久化
+│   │   └── DownloadManager.ets      下载队列、分段续传、线路切换、SHA-256 校验、一键清除
+│   ├── view/                        搜索 / 详情 / README / 下载 / 设置 / 我的 / 选线面板 / GitHub 登录面板 / 隐私弹窗 / 本地文档页
+│   └── resources/rawfile/           dict_en_zh.txt 离线词库；readme.html + markdown-it.min.js + purify.min.js 本地 README 渲染；privacy.html、licenses.html 离线隐私政策与开源许可
+├── docs/                            privacy.html、licenses.html（用于 GitHub Pages 提供隐私政策网址）
+├── PRIVACY.md                       隐私政策（Markdown 版本）
+├── THIRD_PARTY_LICENSES.md          第三方开源组件许可说明
 ├── build-profile.json5              compileSdkVersion 26.0.1，targetSdkVersion 26.0.1
 └── hvigor/hvigor-config.json5       modelVersion 26.0.0
 ```
@@ -70,6 +75,7 @@ KomiStore-HarmonyOS/
 1. 用 DevEco Studio 打开本目录
 2. 在 `File > Project Structure > Signing Configs` 中勾选 `Automatically generate signature`（仓库不包含任何签名证书或口令，需要在本机生成自己的调试签名）
 3. Sync 完成后运行 `entry` 模块，或 `Build > Build Hap(s)/APP(s) > Build Hap(s)`
+4. **应用市场上架**：请在 AppGallery Connect 创建应用（包名 `app.komistore.harmony`），申请发布证书与发布 Profile，在 DevEco Studio 配置发布签名后构建 `Build > Build APP(s)/Hap(s) > Build APP(s)` 生成发布签名的 `.app` 包再上传；调试签名 HAP 仅用于真机自测，不能提交审核。
 
 ## GitHub 登录说明
 
@@ -88,6 +94,14 @@ KomiStore-HarmonyOS/
 - README 翻译完全在本地离线完成：应用内置约 1.7 万条精简英汉词库（来源于 [skywind3000/ECDICT](https://github.com/skywind3000/ECDICT)，MIT 协议）与常用 README 短语表，不发起网络请求，可随时切回英文原文；未收录的技术名词会保留英文原文。
 - 下载的安装包仅保存到本应用沙箱，需要安装时请通过「导出」保存到系统「文件」再由系统安装。本应用不会也无法静默安装其他应用。
 - 本工程为社区移植，与 Komi Store 原作者无关；原项目版权与许可见 `LICENSE` 与 `NOTICE`。
+
+## 隐私与合规
+
+- 首次启动会先展示「隐私与权限说明」，用户点击「同意并继续」之前，应用不会初始化网络、GitHub 登录、下载、线路测速或 README 翻译服务；点击「不同意并退出」会直接退出应用。
+- 应用仅申请 `ohos.permission.INTERNET`（访问网络）与 `ohos.permission.GET_NETWORK_INFO`（读取网络状态）两项系统权限，不申请通讯录、位置、相机、麦克风、存储等权限，不集成广告或统计 SDK。
+- 隐私政策网页地址：`https://taslord.github.io/KomiStore-HarmonyOS/privacy.html`（备用：`https://github.com/taslord/KomiStore-HarmonyOS/blob/main/PRIVACY.md`）；应用内可在首次启动弹窗或「设置 → 隐私与合规」离线查看。
+- 用户可在「设置 → 隐私与合规」查看隐私政策与开源许可、清除本机全部数据（下载文件与记录、GitHub 登录状态、设置、线路缓存）或撤回隐私同意并退出。
+- 第三方开源组件许可说明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，应用内「设置 → 隐私与合规 → 查看开源许可」也可离线查看。
 
 ## 许可
 

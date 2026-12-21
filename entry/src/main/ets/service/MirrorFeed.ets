@@ -82,6 +82,23 @@ export class MirrorFeed {
     }
   }
 
+  /** 清除在线线路缓存并恢复内置线路（用于「清除本机全部数据」） */
+  static clear(): void {
+    MirrorFeed.updated = '';
+    MirrorFeed.count = 0;
+    MirrorFeed.fetchedAt = 0;
+    setRemoteMirrorDefs([], []);
+    try {
+      if (MirrorFeed.pref !== null) {
+        MirrorFeed.pref.putSync(KEY_JSON, '');
+        MirrorFeed.pref.putSync(KEY_FETCHED_AT, 0);
+        MirrorFeed.pref.flush();
+      }
+    } catch (e) {
+      // 忽略缓存清理异常
+    }
+  }
+
   static getCount(): number {
     return MirrorFeed.count;
   }

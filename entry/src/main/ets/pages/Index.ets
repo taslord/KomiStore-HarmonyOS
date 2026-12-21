@@ -9,6 +9,7 @@ import { GitHubAuth } from '../service/GitHubAuth';
 import { HealthStore, MirrorTester } from '../service/Mirrors';
 import { MirrorFeed } from '../service/MirrorFeed';
 import { SettingsStore } from '../service/SettingsStore';
+import { PrivacyStore } from '../service/PrivacyStore';
 import { Translator } from '../service/Translator';
 import {
   Asset,
@@ -34,6 +35,8 @@ import { DownloadPicker } from '../view/DownloadPicker';
 import { GitHubLoginPanel } from '../view/GitHubLoginPanel';
 import { MyView } from '../view/MyView';
 import { InAppBrowserView } from '../view/InAppBrowserView';
+import { PrivacyDialog } from '../view/PrivacyDialog';
+import { DocView } from '../view/DocView';
 
 const TAB_TITLES: string[] = ['搜索', '下载', '设置', '我的'];
 
@@ -99,6 +102,13 @@ struct Index {
   @State loginError: string = '';
   private pendingAction: string = '';
 
+  // 隐私合规：首次启动先征得同意，同意前不初始化任何联网/登录/下载/翻译服务
+  @State privacyVisible: boolean = false;
+  @State docVisible: boolean = false;
+  @State docKind: string = 'privacy';
+  @State docTitle: string = '隐私政策';
+  private servicesStarted: boolean = false;
+
   private ctx: common.UIAbilityContext | null = null;
 
   aboutToAppear(): void {
@@ -110,18 +120,33 @@ struct Index {
       return;
     }
     const c: common.UIAbilityContext = this.ctx;
+    PrivacyStore.init(c);
     SettingsStore.init(c);
     this.settings = SettingsStore.get();
+    // 延迟到首帧渲染之后再读取并写入安全区高度，确保状态更新能触发界面重排
+    setTimeout(() => {
+      this.loadSafeArea(c);
+    }, 300);
+    if (PrivacyStore.hasConsented()) {
+      this.startServicesAfterConsent();
+    } else {
+      this.privacyVisible = true;
+    }
+  }
+
+  /** 用户同意隐私政策后再启动网络、登录、下载与本地翻译服务 */
+  private startServicesAfterConsent(): void {
+    const c: common.UIAbilityContext | null = this.ctx;
+    if (c === null || this.servicesStarted) {
+      return;
+    }
+    this.servicesStarted = true;
     // 加载内置离线英汉词库（README 本地翻译，不联网、无次数限制）
     Translator.init(c);
     GitHubAuth.init(c);
     this.syncGithubAuth();
     MirrorFeed.init(c);
     this.syncMirrorFeedInfo();
-    // 延迟到首帧渲染之后再读取并写入安全区高度，确保状态更新能触发界面重排
-    setTimeout(() => {
-      this.loadSafeArea(c);
-    }, 300);
     DownloadManager.init(c);
     DownloadManager.onUpdate = (items: DownloadItem[]) => {
       this.downloads = items;
@@ -135,6 +160,57 @@ struct Index {
     this.runSpeedTest(false);
     // 后台检查在线线路列表是否有更新（过期或首次启动时拉取）
     this.autoRefreshMirrorFeed();
+  }
+
+  private onPrivacyAgree(): void {
+    PrivacyStore.accept();
+    this.privacyVisible = false;
+    this.startServicesAfterConsent();
+  }
+
+  private onPrivacyDisagree(): void {
+    const c: common.UIAbilityContext | null = this.ctx;
+    if (c === null) {
+      return;
+    }
+    c.terminateSelf().catch(() => {
+      // 忽略退出异常
+    });
+  }
+
+  private openDoc(kind: string, title: string): void {
+    this.docKind = kind;
+    this.docTitle = title;
+    this.docVisible = true;
+  }
+
+  /** 撤回隐私同意：清除 GitHub 登录令牌并退出应用，下次启动重新展示隐私提示 */
+  private withdrawConsent(): void {
+    PrivacyStore.withdraw();
+    this.logoutGithub();
+    this.toast('已撤回隐私同意，应用将退出');
+    const c: common.UIAbilityContext | null = this.ctx;
+    if (c !== null) {
+      setTimeout(() => {
+        c.terminateSelf().catch(() => {
+          // 忽略退出异常
+        });
+      }, 400);
+    }
+  }
+
+  /** 清除本机全部数据：下载文件与记录、GitHub 登录状态、设置、线路缓存；保留隐私同意状态 */
+  private clearLocalData(): void {
+    GitHubAuth.logout();
+    this.syncGithubAuth();
+    const d: Settings = SettingsStore.reset();
+    this.settings = d;
+    DownloadManager.removeAll();
+    this.downloads = DownloadManager.snapshot();
+    MirrorFeed.clear();
+    this.syncMirrorFeedInfo();
+    this.health = [];
+    this.toast('已清除本机全部数据');
   }
 
   private syncMirrorFeedInfo(): void {
@@ -217,6 +293,14 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.docVisible) {
+      this.docVisible = false;
+      return true;
+    }
+    if (this.privacyVisible) {
+      // 未选择同意/不同意前不能通过返回键绕过隐私提示
+      return true;
+    }
     if (this.loginVisible) {
       if (!this.loginBusy) {
         this.loginVisible = false;
@@ -858,7 +942,7 @@ struct Index {
         .justifyContent(FlexAlign.Center)
         .onClick(() => {
           // 详情页/选线面板打开时忽略标签栏点击，防止触摸穿透把当前搜索页切走
-          if (this.detailVisible || this.pickerVisible || this.loginVisible) {
+          if (this.detailVisible || this.pickerVisible || this.loginVisible || this.privacyVisible || this.docVisible) {
             return;
           }
           this.backToDetailOnBack = false;
@@ -950,6 +1034,18 @@ struct Index {
           },
           onRefreshMirrors: () => {
             this.refreshMirrorsOnline();
+          },
+          onOpenPrivacy: () => {
+            this.openDoc('privacy', '隐私政策');
+          },
+          onOpenLicenses: () => {
+            this.openDoc('licenses', '开源许可');
+          },
+          onWithdrawConsent: () => {
+            this.withdrawConsent();
+          },
+          onClearData: () => {
+            this.clearLocalData();
           }
         })
           .width('100%')
@@ -986,8 +1082,8 @@ struct Index {
     }
     .width('100%')
     .layoutWeight(1)
-    // 详情页/选线面板打开时，禁用底层主界面，防止点击穿透到主界面标签栏
-    .enabled(!this.detailVisible && !this.pickerVisible && !this.loginVisible)
+    // 详情页/选线面板/隐私提示/文档页打开时，禁用底层主界面，防止点击穿透到主界面标签栏
+    .enabled(!this.detailVisible && !this.pickerVisible && !this.loginVisible && !this.privacyVisible && !this.docVisible)
   }
 
   build() {
@@ -1100,6 +1196,34 @@ struct Index {
           },
           onOpenUrl: (url: string) => {
             this.openUrl(url);
+          }
+        })
+          .width('100%')
+          .height('100%')
+      }
+
+      if (this.privacyVisible) {
+        PrivacyDialog({
+          onAgree: () => {
+            this.onPrivacyAgree();
+          },
+          onDisagree: () => {
+            this.onPrivacyDisagree();
+          },
+          onOpenPolicy: () => {
+            this.openDoc('privacy', '隐私政策');
+          }
+        })
+          .width('100%')
+          .height('100%')
+      }
+
+      if (this.docVisible) {
+        DocView({
+          kind: this.docKind,
+          title: this.docTitle,
+          onClose: () => {
+            this.docVisible = false;
           }
         })
           .width('100%')

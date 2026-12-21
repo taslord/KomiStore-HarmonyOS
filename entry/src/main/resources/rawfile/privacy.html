@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Komi 下载 隐私政策</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 16px 40px; background: #0B0F14; color: #E6EDF3; font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; line-height: 1.8; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 22px; line-height: 1.4; margin: 0 0 6px; }
+  .meta { color: #8B98A5; font-size: 12px; margin-bottom: 18px; }
+  h2 { font-size: 16px; margin: 24px 0 8px; padding-left: 10px; border-left: 3px solid #7CC4FA; }
+  p, li { color: #C9D4DF; }
+  ul { padding-left: 20px; margin: 6px 0; }
+  li { margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+  th, td { border: 1px solid #263241; padding: 8px 10px; text-align: left; vertical-align: top; word-break: break-word; }
+  th { background: #131C26; color: #E6EDF3; font-weight: 600; }
+  code { background: #131C26; border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #9FD7FF; }
+  a { color: #7CC4FA; word-break: break-all; }
+  .note { background: #131C26; border: 1px solid #263241; border-radius: 10px; padding: 10px 12px; margin: 12px 0; color: #C9D4DF; font-size: 13px; }
+  footer { margin-top: 28px; color: #8B98A5; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Komi 下载 隐私政策</h1>
+  <div class="meta">生效日期：2026 年 12 月 21 日　|　更新日期：2026 年 12 月 21 日　|　版本：1.0</div>
+
+  <p>Komi 下载（原名 Komi Store 鸿蒙版，包名 <code>app.komistore.harmony</code>，以下简称“本应用”）是一款运行在 HarmonyOS 上的 GitHub 资源搜索与文件下载工具。我们深知个人信息对你很重要，本政策说明你在使用本应用时，我们如何收集、使用、保存和保护相关信息，以及你享有的权利。</p>
+  <div class="note">核心原则：本应用没有自建账号系统，也没有自建用户数据服务器。你无需登录即可搜索、浏览和下载；只有在你主动登录 GitHub 后，应用才会向 GitHub 请求你的账号信息。你的设置、登录令牌和下载文件都只保存在本机应用沙箱。</div>
+
+  <h2>一、我们收集和处理的信息</h2>
+  <table>
+    <tr><th>功能场景</th><th>处理的信息</th><th>用途与说明</th></tr>
+    <tr>
+      <td>搜索仓库、查看详情、README</td>
+      <td>你输入的搜索关键词、排序方式、点击的仓库名称；设备发起请求时的网络 IP、请求时间等网络日志</td>
+      <td>用于向 GitHub 官方搜索接口（api.github.com）和公开只读后端（api.github-store.org）请求搜索结果、Release 列表与 README。搜索关键词不会被本应用开发者收集或存储。</td>
+    </tr>
+    <tr>
+      <td>登录 GitHub（可选）</td>
+      <td>GitHub OAuth Device Flow 返回的访问令牌；你的 GitHub 登录名、昵称、头像地址</td>
+      <td>用于在应用内执行 Star / Fork / Watch、读取你的 Star / Fork 仓库列表。访问令牌和账号信息仅保存在本机应用沙箱的 Preferences 中，只发送给 GitHub 官方接口；退出登录或在「设置 → 隐私与合规」清除本机数据即删除。</td>
+    </tr>
+    <tr>
+      <td>下载文件与导出</td>
+      <td>下载地址、文件名、文件大小、SHA-256 摘要、下载进度与速度、线路选择、已下载的文件内容</td>
+      <td>用于下载、断点续传、线路校验和文件导出。文件与下载记录保存在本机应用沙箱；仅当你点击「导出 / 另存为」时，才由你通过系统文件选择器指定保存到其他位置。</td>
+    </tr>
+    <tr>
+      <td>下载加速与测速</td>
+      <td>GitHub 文件地址；选择代理线路时的网络 IP 与请求信息</td>
+      <td>用于读取文件开头一小段数据测试延时与速度，或经加速线路下载文件。本应用开发者不运营这些第三方加速线路，也不接收其请求日志。</td>
+    </tr>
+    <tr>
+      <td>GitHub 登录验证码</td>
+      <td>一次性设备验证码</td>
+      <td>仅在你点击登录面板的复制操作时写入系统剪贴板，方便你粘贴到 GitHub 网页。本应用不会读取剪贴板中的其他内容。</td>
+    </tr>
+    <tr>
+      <td>应用设置与本地缓存</td>
+      <td>自动选线开关、指定线路、自定义代理地址、镜像线路缓存、隐私同意状态</td>
+      <td>用于记住你的设置和保持功能正常，仅保存在本机 Preferences，不会上传。</td>
+    </tr>
+  </table>
+
+  <h2>二、权限说明</h2>
+  <ul>
+    <li><code>ohos.permission.INTERNET</code>：访问网络，用于搜索 GitHub 仓库、读取 Release 与 README、GitHub 登录、测速和下载文件。</li>
+    <li><code>ohos.permission.GET_NETWORK_INFO</code>：读取网络连接状态，用于在断网或网络切换时给出提示并恢复请求。</li>
+  </ul>
+  <p>本应用不申请通讯录、短信、通话记录、位置、相机、麦克风、相册等权限；导出文件时使用系统文件选择器，由你主动选择保存位置，无需申请存储权限。本应用不集成广告 SDK、统计分析 SDK 或推送 SDK，不会收集 OAID、IMEI、MAC 地址等设备标识用于追踪或广告投放。</p>
+
+  <h2>三、第三方服务与数据共享</h2>
+  <p>为了提供功能，本应用会直接与以下第三方服务通信。这些服务对信息的处理受其各自隐私政策约束：</p>
+  <ul>
+    <li><strong>GitHub（api.github.com、github.com、githubusercontent.com、raw.githubusercontent.com、codeload.github.com 等）</strong>：用于搜索仓库、读取 Release 与 README、Star / Fork / Watch、OAuth 网页登录、加载头像与图片。隐私政策：<a href="https://docs.github.com/zh/site-policy/privacy-policies/github-general-privacy-statement">docs.github.com</a>。</li>
+    <li><strong>Komi 开源公开只读后端（api.github-store.org）</strong>：用于在 GitHub 官方搜索接口不可用或限流时提供搜索兜底，以及获取 Release 资源列表与 README。</li>
+    <li><strong>镜像加速线路（第三方社区代理及你自定义的代理）</strong>：当你开启「下载镜像加速」并选择某条线路时，测速与下载请求会发送到该线路，线路运营方可能看到被加速的 GitHub 文件地址和你的网络 IP。你可以随时在设置中关闭镜像加速改为直连 GitHub，或清空自定义代理。</li>
+    <li><strong>jsDelivr CDN（cdn.jsdelivr.net）</strong>：仅用于在更新在线线路列表时作为备用拉取地址。</li>
+  </ul>
+  <p>除上述为实现功能所必需的请求外，我们不会向任何第三方出售、出租或分享你的个人信息。</p>
+
+  <h2>四、信息的存储与保护</h2>
+  <ul>
+    <li><strong>存储位置</strong>：所有本地数据均保存在你的设备上本应用的应用沙箱内（Preferences 与沙箱文件目录），不会上传到开发者服务器。</li>
+    <li><strong>保存期限</strong>：在你使用本应用期间持续保存；你退出 GitHub 登录、删除下载记录、清除本机数据或卸载应用后即被删除。卸载应用会由系统清除应用沙箱内的全部数据。</li>
+    <li><strong>安全措施</strong>：应用沙箱由 HarmonyOS 系统隔离保护；本应用不会在日志中打印登录令牌或下载内容。请妥善保管你的设备与锁屏密码。</li>
+  </ul>
+
+  <h2>五、你的权利</h2>
+  <p>你可以在应用内直接行使以下权利：</p>
+  <ul>
+    <li><strong>查看与更正</strong>：在「我的」和「设置」中查看 GitHub 登录状态与相关设置；退出 GitHub 登录后在 GitHub 网页端修改账号资料。</li>
+    <li><strong>删除数据</strong>：在下载页删除单条下载记录（同时删除沙箱文件），或点击「清理已结束」；在「设置 → 隐私与合规」点击「清除本机全部数据」可一次删除登录令牌、下载文件与记录、设置及线路缓存。</li>
+    <li><strong>撤回同意</strong>：在「设置 → 隐私与合规」点击「撤回隐私同意并退出」。撤回后应用将退出且不再处理你的信息，下次启动时会重新展示隐私提示；你也可以直接卸载应用。</li>
+    <li><strong>注销账号</strong>：本应用没有自建账号。若要断开 GitHub 关联，点击「退出 GitHub 登录」即可清除本机保存的访问令牌。</li>
+  </ul>
+
+  <h2>六、未成年人保护</h2>
+  <p>本应用主要面向能够独立使用 GitHub 的开发者与普通用户，不面向未满 14 周岁的儿童。若你是未成年人，请在监护人的指导下阅读本政策并使用本应用；如我们发现无意中处理了儿童个人信息，会尽快删除。</p>
+
+  <h2>七、本政策的更新</h2>
+  <p>我们可能会因功能调整或法律法规变化而更新本政策。更新后的政策会在应用内和项目仓库中公布，并在生效前通过显著方式提示。若你继续使用更新后的应用，即表示你同意更新后的政策；若不同意，你可以停止使用并撤回同意。</p>
+
+  <h2>八、联系我们</h2>
+  <p>本应用由 GitHub 用户 <strong>@taslord</strong> 以开源项目形式开发和维护（项目仓库：<a href="https://github.com/taslord/KomiStore-HarmonyOS">github.com/taslord/KomiStore-HarmonyOS</a>）。如你对本政策或个人信息处理有任何疑问、意见或投诉，可通过项目仓库的 Issues 页面联系我们，我们会在合理期限内回复处理。</p>
+
+  <footer>Komi 下载（Komi Store 鸿蒙版）隐私政策 · 2026-12-21</footer>
+</main>
+</body>
+</html>

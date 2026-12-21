@@ -41,7 +41,16 @@ export struct SettingsView {
   };
   onRefreshMirrors: () => void = () => {
   };
+  onOpenPrivacy: () => void = () => {
+  };
+  onOpenLicenses: () => void = () => {
+  };
+  onWithdrawConsent: () => void = () => {
+  };
+  onClearData: () => void = () => {
+  };
   @State customText: string = '';
+  @State confirmClear: boolean = false;
 
   aboutToAppear(): void {
     this.customText = this.settings.customProxies;
@@ -463,6 +472,122 @@ export struct SettingsView {
         .alignItems(HorizontalAlign.Start)
         .margin({ top: 18 })
 
+        // ===== 隐私与合规 =====
+        Column() {
+          Text('隐私与合规')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_TEXT)
+            .width('100%')
+          Text('本应用无需注册即可使用，不集成广告或统计 SDK。登录令牌、设置、下载记录与下载文件仅保存在本机应用沙箱。')
+            .fontSize(12)
+            .fontColor(COLOR_TEXT_DIM)
+            .width('100%')
+            .lineHeight(17)
+            .margin({ top: 6 })
+
+          Row() {
+            Button('查看隐私政策')
+              .fontSize(13)
+              .fontColor(COLOR_TEXT)
+              .backgroundColor(COLOR_CARD_LIGHT)
+              .height(38)
+              .borderRadius(19)
+              .layoutWeight(1)
+              .onClick(() => {
+                this.onOpenPrivacy();
+              })
+            Button('查看开源许可')
+              .fontSize(13)
+              .fontColor(COLOR_TEXT)
+              .backgroundColor(COLOR_CARD_LIGHT)
+              .height(38)
+              .borderRadius(19)
+              .layoutWeight(1)
+              .margin({ left: 10 })
+              .onClick(() => {
+                this.onOpenLicenses();
+              })
+          }
+          .width('100%')
+          .margin({ top: 12 })
+
+          if (!this.confirmClear) {
+            Button('清除本机全部数据')
+              .fontSize(13)
+              .fontColor(COLOR_TEXT)
+              .backgroundColor(COLOR_CARD_LIGHT)
+              .height(38)
+              .borderRadius(19)
+              .width('100%')
+              .margin({ top: 10 })
+              .onClick(() => {
+                this.confirmClear = true;
+              })
+          } else {
+            Column() {
+              Text('将删除本机下载的文件、下载记录、GitHub 登录状态、设置与线路缓存，且无法恢复。')
+                .fontSize(12)
+                .fontColor(COLOR_BAD)
+                .width('100%')
+                .lineHeight(17)
+              Row() {
+                Button('确认清除')
+                  .fontSize(13)
+                  .fontColor('#FFFFFF')
+                  .backgroundColor(COLOR_BAD)
+                  .height(38)
+                  .borderRadius(19)
+                  .layoutWeight(1)
+                  .onClick(() => {
+                    this.confirmClear = false;
+                    this.onClearData();
+                  })
+                Button('取消')
+                  .fontSize(13)
+                  .fontColor(COLOR_TEXT)
+                  .backgroundColor(COLOR_CARD_LIGHT)
+                  .height(38)
+                  .borderRadius(19)
+                  .layoutWeight(1)
+                  .margin({ left: 10 })
+                  .onClick(() => {
+                    this.confirmClear = false;
+                  })
+              }
+              .width('100%')
+              .margin({ top: 8 })
+            }
+            .width('100%')
+            .margin({ top: 10 })
+          }
+
+          Button('撤回隐私同意并退出')
+            .fontSize(13)
+            .fontColor(COLOR_BAD)
+            .backgroundColor(COLOR_CARD_LIGHT)
+            .height(38)
+            .borderRadius(19)
+            .width('100%')
+            .margin({ top: 10 })
+            .onClick(() => {
+              this.onWithdrawConsent();
+            })
+
+          Text('撤回同意后应用将退出，下次启动会重新展示隐私提示，且在同意前不会上传任何信息。')
+            .fontSize(11)
+            .fontColor(COLOR_TEXT_DIM)
+            .width('100%')
+            .lineHeight(16)
+            .margin({ top: 6 })
+        }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(COLOR_CARD)
+        .borderRadius(18)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: 18 })
+
         // ===== 关于 =====
         Column() {
           Text('关于')
@@ -470,11 +595,11 @@ export struct SettingsView {
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_TEXT)
             .width('100%')
-          Text('Komi Store 鸿蒙版 1.3.4')
+          Text('Komi 下载（Komi Store 鸿蒙版）1.4.0')
             .fontSize(12)
             .fontColor(COLOR_TEXT_DIM)
             .margin({ top: 6 })
-          Text('基于开源项目 Komi Store（Apache-2.0）移植的 HarmonyOS 7 原生版本；应用数据来自 Komi 开源后端 api.github-store.org。')
+          Text('基于开源项目 Komi Store（Apache-2.0）移植的 HarmonyOS 7 原生版本，仅提供 GitHub 资源搜索与文件下载，不提供应用安装或应用分发服务；Release 资源列表与 README 来自 Komi 开源公开只读后端 api.github-store.org。')
             .fontSize(12)
             .fontColor(COLOR_TEXT_DIM)
             .margin({ top: 4 })
@@ -485,7 +610,7 @@ export struct SettingsView {
         .backgroundColor(COLOR_CARD)
         .borderRadius(18)
         .alignItems(HorizontalAlign.Start)
-        .margin({ top: 22, bottom: 20 })
+        .margin({ top: 14, bottom: 20 })
       }
       .width('100%')
       .padding({ left: 16, right: 16 })

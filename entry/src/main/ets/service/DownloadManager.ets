@@ -1172,6 +1172,23 @@ export class DownloadManager {
     }
   }
 
+  /** 清除全部下载：取消全部任务并删除沙箱中的成品文件、分片与下载记录 */
+  static removeAll(): void {
+    const current: DownloadItem[] = DownloadManager.items.slice();
+    for (let i = 0; i < current.length; i++) {
+      const it: DownloadItem = current[i];
+      DownloadManager.canceled.add(it.id);
+      const token: AttemptToken | undefined = DownloadManager.tokens.get(it.id);
+      if (token !== undefined) {
+        DownloadManager.abortToken(token, 'clear_all');
+      }
+      DownloadManager.cleanupParts(it);
+      DownloadManager.deleteFinalFile(it);
+    }
+    DownloadManager.items = [];
+    DownloadManager.notify();
+  }
+
   /** 清理已结束（完成 / 失败 / 取消）的记录，并同时删除它们在沙箱里的成品文件和分片 */
   static clearFinished(): void {
     const rest: DownloadItem[] = [];

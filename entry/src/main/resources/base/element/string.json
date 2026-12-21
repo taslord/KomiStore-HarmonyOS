@@ -2,15 +2,15 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "Komi Store 鸿蒙版"
+      "value": "Komi 下载 · GitHub 资源搜索与文件下载工具"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "GitHub 开源应用商店"
+      "value": "GitHub 资源搜索与文件下载工具"
     },
     {
       "name": "EntryAbility_label",
-      "value": "Komi Store"
+      "value": "Komi 下载"
     }
   ]
 }
