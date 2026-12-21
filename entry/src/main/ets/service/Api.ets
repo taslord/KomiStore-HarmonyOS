@@ -19,7 +19,52 @@ import {
  * Komi Store 开源后端（只读接口，无需登录）：
  * https://api.github-store.org/v1
  */
+interface SearchOutcome {
+  src: string;
+  ok: boolean;
+  page: SearchPage | null;
+  err: string;
+}
+
 export class Api {
+  /** GitHub 官方接口等待上限：超过后先用已经并发完成的后端结果，避免网络慢时卡 25 秒 */
+  private static readonly OFFICIAL_WAIT_MS: number = 2200;
+
+  private static wrapSearch(src: string, task: Promise<SearchPage>): Promise<SearchOutcome> {
+    return task.then((page: SearchPage): SearchOutcome => {
+      return { src: src, ok: true, page: page, err: '' };
+    }, (e: Error): SearchOutcome => {
+      const msg: string = e === undefined || e === null || e.message === undefined ? '搜索失败' : e.message;
+      return { src: src, ok: false, page: null, err: msg };
+    });
+  }
+
+  private static waitOutcome(ms: number): Promise<SearchOutcome> {
+    return new Promise<SearchOutcome>((resolve: (o: SearchOutcome) => void) => {
+      setTimeout(() => {
+        resolve({ src: 'timeout', ok: false, page: null, err: '' });
+      }, ms);
+    });
+  }
+
+  private static async searchBackend(query: string, sort: string, limit: number, offset: number): Promise<SearchPage> {
+    const path: string = '/search?q=' + encodeURIComponent(query) + '&sort=' + sort +
+      '&limit=' + limit.toString() + '&offset=' + offset.toString();
+    const body: string = await Api.getJson(path, 25000);
+    const data: RawSearchResponse = JSON.parse(body) as RawSearchResponse;
+    const out: Repo[] = [];
+    if (data.items !== undefined && data.items !== null) {
+      for (let i = 0; i < data.items.length; i++) {
+        out.push(toRepo(data.items[i] as RawRepo));
+      }
+    }
+    let total: number = 0;
+    if (data.totalHits !== undefined && data.totalHits !== null && data.totalHits > out.length) {
+      total = data.totalHits;
+    }
+    return { items: out, total: total, source: 'komi' };
+  }
+
   private static async getJson(path: string, timeoutMs: number): Promise<string> {
     const res: HttpTextResult = await Http.getText(BACKEND_BASE + path, timeoutMs);
     if (res.status === 429) {
@@ -39,28 +84,41 @@ export class Api {
   static async search(query: string, sort: string, limit: number, offset: number,
     token: string): Promise<SearchPage> {
     const page: number = Math.floor(offset / limit) + 1;
-    if (sort !== 'releases') {
-      try {
-        return await GitHub.searchRepos(query, sort, limit, page, token);
-      } catch (e) {
-        // 官方接口失败（限流或网络）时继续走下面的 Komi 后端兜底
+    if (sort === 'releases') {
+      return Api.searchBackend(query, sort, limit, offset);
+    }
+    // 同时发起 GitHub 官方搜索与 Komi 后端兜底：
+    // - 官方在 2.2 秒内成功：优先使用官方结果（结果全、带总数）
+    // - 官方慢或失败：直接使用已并发的后端结果，不再干等 25 秒超时
+    // 两个 Promise 都包装为永不 reject 的 SearchOutcome，避免未处理异常
+    const official: Promise<SearchOutcome> = Api.wrapSearch('github',
+      GitHub.searchRepos(query, sort, limit, page, token));
+    const backend: Promise<SearchOutcome> = Api.wrapSearch('komi',
+      Api.searchBackend(query, sort, limit, offset));
+
+    const first: SearchOutcome = await Promise.race([official, Api.waitOutcome(Api.OFFICIAL_WAIT_MS)]);
+    if (first.src !== 'timeout') {
+      if (first.ok && first.page !== null) {
+        return first.page;
       }
-    }
-    const path: string = '/search?q=' + encodeURIComponent(query) + '&sort=' + sort +
-      '&limit=' + limit.toString() + '&offset=' + offset.toString();
-    const body: string = await Api.getJson(path, 25000);
-    const data: RawSearchResponse = JSON.parse(body) as RawSearchResponse;
-    const out: Repo[] = [];
-    if (data.items !== undefined && data.items !== null) {
-      for (let i = 0; i < data.items.length; i++) {
-        out.push(toRepo(data.items[i] as RawRepo));
+      // 官方快速失败（限流/网络错误/搜索语法错误）时使用后端兜底
+      const b: SearchOutcome = await backend;
+      if (b.ok && b.page !== null) {
+        return b.page;
       }
+      throw new Error(first.err !== '' ? first.err : (b.err !== '' ? b.err : '搜索失败'));
     }
-    let total: number = 0;
-    if (data.totalHits !== undefined && data.totalHits !== null && data.totalHits > out.length) {
-      total = data.totalHits;
+
+    // 官方超过 2.2 秒仍未返回：谁先完成且成功就用谁；若先完成的是失败，再等另一个
+    const second: SearchOutcome = await Promise.race([official, backend]);
+    if (second.ok && second.page !== null) {
+      return second.page;
     }
-    return { items: out, total: total, source: 'komi' };
+    const other: SearchOutcome = await (second.src === 'github' ? backend : official);
+    if (other.ok && other.page !== null) {
+      return other.page;
+    }
+    throw new Error(second.err !== '' ? second.err : (other.err !== '' ? other.err : '搜索失败'));
   }
 
   /** 编辑推荐信息流（page 从 1 开始） */

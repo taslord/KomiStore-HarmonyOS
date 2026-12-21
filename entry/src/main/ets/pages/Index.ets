@@ -156,8 +156,11 @@ struct Index {
     };
     this.downloads = DownloadManager.snapshot();
     this.health = HealthStore.snapshot();
-    // 启动时检测全部代理线路的延时/速度，结果供下载选线面板直接展示
-    this.runSpeedTest(false);
+    // 首屏渲染完成后稍等片刻再在后台检测全部代理线路的延时/速度，
+    // 避免测速请求和用户第一下搜索抢带宽；结果仍供下载选线面板直接展示
+    setTimeout(() => {
+      this.runSpeedTest(false);
+    }, 1200);
     // 后台检查在线线路列表是否有更新（过期或首次启动时拉取）
     this.autoRefreshMirrorFeed();
   }
@@ -414,8 +417,10 @@ struct Index {
     this.detailLoading = true;
     this.detailError = '';
     try {
+      // Release 列表与 README 并行请求，避免串行等待导致详情页打开慢一倍
+      const rdTask: Promise<string> = Api.getReadme(parts[0], parts[1]);
       const rel: Release[] = await Api.getReleases(parts[0], parts[1]);
-      const rd: string = await Api.getReadme(parts[0], parts[1]);
+      const rd: string = await rdTask;
       if (!this.detailVisible || this.detailRepo.id !== repo.id) {
         return;
       }

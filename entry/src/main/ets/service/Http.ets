@@ -31,6 +31,9 @@ export interface StreamProbeResult {
   errCode: number;
 }
 
+/** 国内公共 DNS：仅用于 API 域名解析，不写死任何 IP，DNS 会按网络自动返回就近节点 */
+const FAST_DNS: string[] = ['223.5.5.5', '119.29.29.29'];
+
 /**
  * 极简 HTTP 封装（基于系统 Network Kit，无第三方依赖）
  */
@@ -43,42 +46,72 @@ export class Http {
     return h;
   }
 
-  /** 通用请求：支持自定义方法、请求头与 JSON 请求体，返回状态码与文本内容 */
-  static async request(method: http.RequestMethod, url: string, headers: Record<string, string>,
-    body: string, timeoutMs: number): Promise<HttpTextResult> {
+  private static parseText(resp: http.HttpResponse): HttpTextResult {
+    let text: string = '';
+    if (typeof resp.result === 'string') {
+      text = resp.result;
+    } else if (resp.result !== undefined && resp.result !== null) {
+      text = JSON.stringify(resp.result);
+    }
+    return { status: resp.responseCode, body: text };
+  }
+
+  /** 发送一次请求；fastDns=true 时优先使用公共 DNS 解析域名，失败时由上层用系统 DNS 重试 */
+  private static async send(method: http.RequestMethod, url: string, merged: Record<string, string>,
+    body: string, timeoutMs: number, fastDns: boolean): Promise<http.HttpResponse> {
     const req: http.HttpRequest = http.createHttp();
     try {
-      const merged: Record<string, string> = Http.baseHeaders();
-      for (const key of Object.keys(headers)) {
-        merged[key] = headers[key];
-      }
       const options: http.HttpRequestOptions = {
         method: method,
         header: merged,
         connectTimeout: timeoutMs,
         readTimeout: timeoutMs,
         expectDataType: http.HttpDataType.STRING,
-        usingCache: false
+        usingCache: false,
+        reuseConnections: true
       };
+      if (fastDns) {
+        options.dnsServers = FAST_DNS;
+      }
       if (body !== '') {
-        if (merged['Content-Type'] === undefined || merged['Content-Type'] === '') {
-          merged['Content-Type'] = 'application/json';
-        }
         options.extraData = body;
       }
-      const resp: http.HttpResponse = await req.request(url, options);
-      let text: string = '';
-      if (typeof resp.result === 'string') {
-        text = resp.result;
-      } else if (resp.result !== undefined && resp.result !== null) {
-        text = JSON.stringify(resp.result);
-      }
-      return { status: resp.responseCode, body: text };
-    } catch (e) {
-      const err = e as BusinessError;
-      throw new Error('网络请求失败（' + (err.code ? err.code.toString() : '未知') + '），请检查网络连接');
+      return await req.request(url, options);
     } finally {
       req.destroy();
+    }
+  }
+
+  /** 通用请求：支持自定义方法、请求头与 JSON 请求体，返回状态码与文本内容 */
+  static async request(method: http.RequestMethod, url: string, headers: Record<string, string>,
+    body: string, timeoutMs: number): Promise<HttpTextResult> {
+    const merged: Record<string, string> = Http.baseHeaders();
+    for (const key of Object.keys(headers)) {
+      merged[key] = headers[key];
+    }
+    if (body !== '') {
+      if (merged['Content-Type'] === undefined || merged['Content-Type'] === '') {
+        merged['Content-Type'] = 'application/json';
+      }
+    }
+    const start: number = Date.now();
+    try {
+      // 优先用公共 DNS 解析（避免本地 DNS 把 GitHub 解析到不可达节点）
+      const resp: http.HttpResponse = await Http.send(method, url, merged, body, timeoutMs, true);
+      return Http.parseText(resp);
+    } catch (e) {
+      // 极少数网络可能拦截公共 DNS：若失败来得很快（<3 秒），自动改用系统 DNS 重试一次
+      if (Date.now() - start < 3000) {
+        try {
+          const retryResp: http.HttpResponse = await Http.send(method, url, merged, body, timeoutMs, false);
+          return Http.parseText(retryResp);
+        } catch (e2) {
+          const err2 = e2 as BusinessError;
+          throw new Error('网络请求失败（' + (err2.code ? err2.code.toString() : '未知') + '），请检查网络连接');
+        }
+      }
+      const err = e as BusinessError;
+      throw new Error('网络请求失败（' + (err.code ? err.code.toString() : '未知') + '），请检查网络连接');
     }
   }
 

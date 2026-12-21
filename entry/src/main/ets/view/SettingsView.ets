@@ -595,7 +595,7 @@ export struct SettingsView {
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_TEXT)
             .width('100%')
-          Text('Komi 下载（Komi Store 鸿蒙版）1.4.0')
+          Text('Komi 下载（Komi Store 鸿蒙版）1.4.1')
             .fontSize(12)
             .fontColor(COLOR_TEXT_DIM)
             .margin({ top: 6 })
