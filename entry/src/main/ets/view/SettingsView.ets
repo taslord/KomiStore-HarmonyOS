@@ -365,7 +365,7 @@ export struct SettingsView {
             this.onTest();
           })
 
-        Text('测速只会在内存里读取约 2 KB 的测速样本，耗时几秒，不会在手机里留下任何文件。启动时会自动测速一次，结果直接显示在下载选线面板；自动选线模式也按此排名选线。')
+        Text('测速只会在内存里读取测速样本的开头片段（约 15 KB），耗时几秒，不会在手机里留下任何文件。启动时会自动测速一次，结果直接显示在下载选线面板；自动选线模式也按此排名选线。')
           .fontSize(11)
           .fontColor(COLOR_TEXT_DIM)
           .width('100%')
@@ -595,7 +595,7 @@ export struct SettingsView {
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_TEXT)
             .width('100%')
-          Text('Komi 下载（Komi Store 鸿蒙版）1.4.1')
+          Text('Komi 下载（Komi Store 鸿蒙版）1.4.2')
             .fontSize(12)
             .fontColor(COLOR_TEXT_DIM)
             .margin({ top: 6 })

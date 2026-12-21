@@ -61,10 +61,13 @@ export class Http {
     body: string, timeoutMs: number, fastDns: boolean): Promise<http.HttpResponse> {
     const req: http.HttpRequest = http.createHttp();
     try {
+      // 公共 DNS 只用于加速解析：连接超时最多等 4 秒，避免某些网络拦截公共 DNS 时一直卡住；
+      // 超时后由 request() 自动改用系统 DNS 重试。
+      const connectTimeout: number = fastDns ? Math.min(timeoutMs, 4000) : timeoutMs;
       const options: http.HttpRequestOptions = {
         method: method,
         header: merged,
-        connectTimeout: timeoutMs,
+        connectTimeout: connectTimeout,
         readTimeout: timeoutMs,
         expectDataType: http.HttpDataType.STRING,
         usingCache: false,
@@ -100,8 +103,8 @@ export class Http {
       const resp: http.HttpResponse = await Http.send(method, url, merged, body, timeoutMs, true);
       return Http.parseText(resp);
     } catch (e) {
-      // 极少数网络可能拦截公共 DNS：若失败来得很快（<3 秒），自动改用系统 DNS 重试一次
-      if (Date.now() - start < 3000) {
+      // 极少数网络可能拦截公共 DNS：公共 DNS 阶段连接失败或很快失败（<6 秒）时，自动改用系统 DNS 重试一次
+      if (Date.now() - start < Math.min(timeoutMs, 6000)) {
         try {
           const retryResp: http.HttpResponse = await Http.send(method, url, merged, body, timeoutMs, false);
           return Http.parseText(retryResp);

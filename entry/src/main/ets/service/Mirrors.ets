@@ -60,13 +60,15 @@ function isValidMirrorTemplate(t: string): boolean {
 }
 
 /**
- * 测速样本：本仓库 Release 里的公开文件（真实 Release 资产地址）。
- * 之前用 raw.githubusercontent.com 小文件测速只能说明「网页能通」，有些代理对 Release 大文件会卡死或返回 HTML 错误页，
- * 换成真实 Release 资产并带 Range 读取开头 32KB，能更准确判断一条线路是否真的能下载资源。
+ * 启动/全量测速样本：使用固定 tag 的小文件，带 Range 只读开头一段真实数据。
+ * 不能依赖 Release 附件（附件可能被删除或移动，导致所有线路被误判为不可用），
+ * 这里使用仓库 v1.4.1 标签下的 README.md（约 15KB，raw 地址，所有代理模板都支持）。
  */
 const PROBE_RELEASE_URL: string =
-  'https://github.com/taslord/KomiStore-HarmonyOS/releases/download/v1.0.0/KomiStore-HarmonyOS-v1.0.0.hap';
+  'https://raw.githubusercontent.com/taslord/KomiStore-HarmonyOS/v1.4.1/README.md';
 const PROBE_TIMEOUT: number = 7000;
+/** 下载前对真实文件现场测速的超时：部分代理首次回源较慢，给 15 秒避免误判不可用 */
+const FILE_PROBE_TIMEOUT: number = 15000;
 const PROBE_BYTES: number = 32768;
 
 export class MirrorTester {
@@ -177,13 +179,15 @@ export class MirrorTester {
       return MirrorTester.testMirror(m);
     }
     const target: string = m.template === '' ? url : MirrorTester.rewrite(url, m);
-    const res: StreamProbeResult = await Http.probeStream(target, PROBE_TIMEOUT, PROBE_BYTES);
+    const timeoutMs: number = url === PROBE_RELEASE_URL ? PROBE_TIMEOUT : FILE_PROBE_TIMEOUT;
+    const res: StreamProbeResult = await Http.probeStream(target, timeoutMs, PROBE_BYTES);
     const statusOk: boolean = res.status === 200 || res.status === 206;
     const ct: string = res.contentType.toLowerCase();
     const head: string = res.head.toLowerCase();
     const badPage: boolean = ct.indexOf('text/html') >= 0 || head.startsWith('<!doc') ||
       head.startsWith('<html') || head.startsWith('<?xml');
-    const ok: boolean = statusOk && !badPage && res.bytes >= 1024;
+    // 有些 Release 资源本身只有几百字节（例如 yml/校验文件），只要确实读到了非空内容且不是错误网页就算可用
+    const ok: boolean = statusOk && !badPage && res.bytes > 0;
     return {
       id: m.id,
       ok: ok,
