@@ -1,5 +1,6 @@
 import { Http, HttpTextResult } from './Http';
 import { util } from '@kit.ArkTS';
+import { GitHub } from './GitHub';
 import {
   BACKEND_BASE,
   RawFeedResponse,
@@ -9,6 +10,7 @@ import {
   RawSearchResponse,
   Release,
   Repo,
+  SearchPage,
   toRelease,
   toRepo
 } from '../model/Models';
@@ -29,8 +31,21 @@ export class Api {
     return res.body;
   }
 
-  /** 搜索仓库。sort 可选：relevance / stars / recent / releases / updated */
-  static async search(query: string, sort: string, limit: number, offset: number): Promise<Repo[]> {
+  /**
+   * 搜索仓库。优先使用 GitHub 官方搜索接口（结果全、带总数），
+   * 遇到限流/网络异常，或「最新发布」排序时回退到 Komi 开源后端。
+   * sort 可选：relevance / stars / recent / releases / updated
+   */
+  static async search(query: string, sort: string, limit: number, offset: number,
+    token: string): Promise<SearchPage> {
+    const page: number = Math.floor(offset / limit) + 1;
+    if (sort !== 'releases') {
+      try {
+        return await GitHub.searchRepos(query, sort, limit, page, token);
+      } catch (e) {
+        // 官方接口失败（限流或网络）时继续走下面的 Komi 后端兜底
+      }
+    }
     const path: string = '/search?q=' + encodeURIComponent(query) + '&sort=' + sort +
       '&limit=' + limit.toString() + '&offset=' + offset.toString();
     const body: string = await Api.getJson(path, 25000);
@@ -41,7 +56,11 @@ export class Api {
         out.push(toRepo(data.items[i] as RawRepo));
       }
     }
-    return out;
+    let total: number = 0;
+    if (data.totalHits !== undefined && data.totalHits !== null && data.totalHits > out.length) {
+      total = data.totalHits;
+    }
+    return { items: out, total: total, source: 'komi' };
   }
 
   /** 编辑推荐信息流（page 从 1 开始） */

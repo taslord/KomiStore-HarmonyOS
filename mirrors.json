@@ -1,0 +1,10 @@
+{
+  "updated": "2026-12-20",
+  "disabled": ["gh-proxy.com", "gh-proxy.org", "ghproxy.net", "ghproxy.cfd", "slink.ltd"],
+  "mirrors": [
+    { "id": "github-proxy.lixxing.top", "name": "github-proxy.lixxing.top", "template": "https://github-proxy.lixxing.top/{url}", "note": "社区加速代理 · 已实测可下载 Release 资源" },
+    { "id": "gitproxy.127731.xyz", "name": "gitproxy.127731.xyz", "template": "https://gitproxy.127731.xyz/{url}", "note": "社区加速代理 · 已实测可下载 Release 资源" },
+    { "id": "gh.dpik.top", "name": "gh.dpik.top", "template": "https://gh.dpik.top/{url}", "note": "社区加速代理 · 已实测可下载 Release 资源" },
+    { "id": "gh.monlor.com", "name": "gh.monlor.com", "template": "https://gh.monlor.com/{url}", "note": "社区加速代理 · 已实测可下载 Release 资源" }
+  ]
+}

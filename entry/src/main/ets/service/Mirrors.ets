@@ -1,4 +1,4 @@
-import { Http, ProbeResult } from './Http';
+import { Http, StreamProbeResult } from './Http';
 import { MirrorDef, MirrorHealth, Settings } from '../model/Models';
 
 /** 直连 GitHub（不经过任何代理） */
@@ -17,22 +17,57 @@ export const DIRECT_MIRROR: MirrorDef = {
  */
 export const BUILTIN_MIRRORS: MirrorDef[] = [
   DIRECT_MIRROR,
-  { id: 'gh-proxy.com', name: 'gh-proxy.com', template: 'https://gh-proxy.com/{url}', note: '社区加速代理 · 通用' },
-  { id: 'gh-proxy.org', name: 'gh-proxy.org', template: 'https://gh-proxy.org/{url}', note: '社区加速代理 · 通用' },
-  { id: 'ghproxy.net', name: 'ghproxy.net', template: 'https://ghproxy.net/{url}', note: '社区加速代理 · 通用' },
-  { id: 'ghfast.top', name: 'ghfast.top', template: 'https://ghfast.top/{url}', note: '社区加速代理 · 通用' },
-  { id: 'github.moeyy.xyz', name: 'github.moeyy.xyz', template: 'https://github.moeyy.xyz/{url}', note: 'Moeyy 代理' },
-  { id: 'moeyy.cn', name: 'moeyy.cn/gh-proxy', template: 'https://moeyy.cn/gh-proxy/{url}', note: 'Moeyy 代理（脚本同款）' },
-  { id: 'ghps.cc', name: 'ghps.cc', template: 'https://ghps.cc/{url}', note: '社区加速代理' },
-  { id: 'gh.api.99988866.xyz', name: 'gh.api.99988866.xyz', template: 'https://gh.api.99988866.xyz/{url}', note: '社区加速代理' },
-  { id: 'ghproxy.homeboyc.cn', name: 'ghproxy.homeboyc.cn', template: 'https://ghproxy.homeboyc.cn/{url}', note: '社区加速代理（脚本同款）' },
-  { id: 'kkgithub', name: 'kkgithub.com', template: 'https://kkgithub.com/{ghpath}', note: 'GitHub 整站镜像（脚本同款）' },
-  { id: 'bgithub', name: 'bgithub.xyz', template: 'https://bgithub.xyz/{ghpath}', note: 'GitHub 整站镜像（脚本同款）' }
+  { id: 'github-proxy.lixxing.top', name: 'github-proxy.lixxing.top', template: 'https://github-proxy.lixxing.top/{url}', note: '社区加速代理 · 已实测可下载 Release 资源' },
+  { id: 'gitproxy.127731.xyz', name: 'gitproxy.127731.xyz', template: 'https://gitproxy.127731.xyz/{url}', note: '社区加速代理 · 已实测可下载 Release 资源' },
+  { id: 'gh.dpik.top', name: 'gh.dpik.top', template: 'https://gh.dpik.top/{url}', note: '社区加速代理 · 已实测可下载 Release 资源' },
+  { id: 'gh.monlor.com', name: 'gh.monlor.com', template: 'https://gh.monlor.com/{url}', note: '社区加速代理 · 已实测可下载 Release 资源' }
 ];
 
-/** 用于测速的小文件（约 2 KB） */
-const PROBE_SAMPLE: string = 'https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore';
-const PROBE_DIRECT: string = 'https://github.com/favicon.ico';
+/* ---------- 在线线路订阅（从 GitHub 仓库 mirrors.json 拉取，可随时更新） ---------- */
+
+let REMOTE_MIRRORS: MirrorDef[] = [];
+let REMOTE_DISABLED: string[] = [];
+
+/** 设置在线线路列表；同 id 的在线线路会覆盖内置线路，disabled 中的内置/在线线路会被隐藏（直连除外） */
+export function setRemoteMirrorDefs(list: MirrorDef[], disabled: string[]): void {
+  const copy: MirrorDef[] = [];
+  for (let i = 0; i < list.length; i++) {
+    copy.push({
+      id: list[i].id,
+      name: list[i].name,
+      template: list[i].template,
+      note: list[i].note
+    });
+  }
+  REMOTE_MIRRORS = copy;
+  REMOTE_DISABLED = disabled.slice();
+}
+
+function isMirrorDisabled(id: string): boolean {
+  if (id === 'direct') {
+    return false;
+  }
+  for (let i = 0; i < REMOTE_DISABLED.length; i++) {
+    if (REMOTE_DISABLED[i] === id) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isValidMirrorTemplate(t: string): boolean {
+  return t.indexOf('{url}') >= 0 || t.indexOf('{ghpath}') >= 0;
+}
+
+/**
+ * 测速样本：本仓库 Release 里的公开文件（真实 Release 资产地址）。
+ * 之前用 raw.githubusercontent.com 小文件测速只能说明「网页能通」，有些代理对 Release 大文件会卡死或返回 HTML 错误页，
+ * 换成真实 Release 资产并带 Range 读取开头 32KB，能更准确判断一条线路是否真的能下载资源。
+ */
+const PROBE_RELEASE_URL: string =
+  'https://github.com/taslord/KomiStore-HarmonyOS/releases/download/v1.0.0/KomiStore-HarmonyOS-v1.0.0.hap';
+const PROBE_TIMEOUT: number = 7000;
+const PROBE_BYTES: number = 32768;
 
 export class MirrorTester {
   /** 把用户自定义的代理行解析为镜像定义 */
@@ -69,14 +104,36 @@ export class MirrorTester {
     return out;
   }
 
-  /** 返回全部可用线路：内置 + 自定义 */
+  /** 返回全部可用线路：内置 + 在线订阅 + 自定义（同 id 在线线路覆盖内置线路） */
   static allMirrors(settings: Settings): MirrorDef[] {
     const out: MirrorDef[] = [];
+    const indexById: Map<string, number> = new Map();
     for (let i = 0; i < BUILTIN_MIRRORS.length; i++) {
-      out.push(BUILTIN_MIRRORS[i]);
+      const m: MirrorDef = BUILTIN_MIRRORS[i];
+      if (isMirrorDisabled(m.id)) {
+        continue;
+      }
+      indexById.set(m.id, out.length);
+      out.push(m);
+    }
+    for (let i = 0; i < REMOTE_MIRRORS.length; i++) {
+      const r: MirrorDef = REMOTE_MIRRORS[i];
+      if (r.id === 'direct' || isMirrorDisabled(r.id) || !isValidMirrorTemplate(r.template)) {
+        continue;
+      }
+      const existing: number | undefined = indexById.get(r.id);
+      if (existing !== undefined) {
+        out[existing] = r;
+      } else {
+        indexById.set(r.id, out.length);
+        out.push(r);
+      }
     }
     const custom: MirrorDef[] = MirrorTester.parseCustom(settings.customProxies);
     for (let i = 0; i < custom.length; i++) {
+      if (isMirrorDisabled(custom[i].id) || indexById.has(custom[i].id)) {
+        continue;
+      }
       out.push(custom[i]);
     }
     return out;
@@ -105,42 +162,45 @@ export class MirrorTester {
     return m.template.replace('{url}', originalUrl).replace('{ghpath}', ghPath);
   }
 
-  /** 测试 GitHub 官方源连通性（1.5 秒超时，对应脚本里的快速检测） */
-  static async probeDirect(): Promise<MirrorHealth> {
-    const res: ProbeResult = await Http.probe(PROBE_DIRECT, 1500);
-    const ok: boolean = res.status >= 200 && res.status < 400;
-    return {
-      id: 'direct',
-      ok: ok,
-      latency: ok ? res.cost : -1,
-      speed: ok ? MirrorTester.speedOf(res) : 0,
-      checkedAt: Date.now()
-    };
+  /** 启动测速 / 全部测速：用仓库真实 Release 小文件探测每条线路（带 Range 只读开头 32KB） */
+  static async testMirror(m: MirrorDef): Promise<MirrorHealth> {
+    return MirrorTester.testMirrorForUrl(m, PROBE_RELEASE_URL);
   }
 
-  /** 测试单个镜像：通过它下载测速小文件，2xx 视为可用 */
-  static async testMirror(m: MirrorDef): Promise<MirrorHealth> {
-    if (m.id === 'direct') {
-      return MirrorTester.probeDirect();
+  /**
+   * 针对「本次真正要下载的文件地址」现场测速：
+   * 通过该线路带 Range 读取该下载地址开头的 32KB，能拿到真实数据才算可用。
+   * 这样点线路按钮时的测速结果与随后实际下载的文件一致，不会再出现「测速有速度、下载却失败」。
+   */
+  static async testMirrorForUrl(m: MirrorDef, url: string): Promise<MirrorHealth> {
+    if (url === undefined || url === null || url === '') {
+      return MirrorTester.testMirror(m);
     }
-    const target: string = MirrorTester.rewrite(PROBE_SAMPLE, m);
-    const res: ProbeResult = await Http.probe(target, 5000);
-    const ok: boolean = res.status >= 200 && res.status < 300;
+    const target: string = m.template === '' ? url : MirrorTester.rewrite(url, m);
+    const res: StreamProbeResult = await Http.probeStream(target, PROBE_TIMEOUT, PROBE_BYTES);
+    const statusOk: boolean = res.status === 200 || res.status === 206;
+    const ct: string = res.contentType.toLowerCase();
+    const head: string = res.head.toLowerCase();
+    const badPage: boolean = ct.indexOf('text/html') >= 0 || head.startsWith('<!doc') ||
+      head.startsWith('<html') || head.startsWith('<?xml');
+    const ok: boolean = statusOk && !badPage && res.bytes >= 1024;
     return {
       id: m.id,
       ok: ok,
-      latency: ok ? res.cost : -1,
+      latency: ok ? res.ttfb : -1,
       speed: ok ? MirrorTester.speedOf(res) : 0,
+      rangeOk: res.status === 206,
       checkedAt: Date.now()
     };
   }
 
-  /** 用探测耗时与字节数估算下行速度（字节/秒） */
-  private static speedOf(res: ProbeResult): number {
-    if (res.cost <= 0 || res.bytes <= 0) {
+  /** 用首字节延时与读取到的真实字节数估算下行速度（字节/秒） */
+  private static speedOf(res: StreamProbeResult): number {
+    if (res.bytes <= 0) {
       return 0;
     }
-    return Math.floor(res.bytes * 1000 / res.cost);
+    const dur: number = res.totalCost > res.ttfb ? res.totalCost - res.ttfb : 1;
+    return Math.floor(res.bytes * 1000 / Math.max(dur, 1));
   }
 
   /** 并发测试全部线路（每批 4 个），每测完一个就回调一次，便于界面实时刷新 */

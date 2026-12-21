@@ -9,4 +9,9 @@ Copyright (c) Komi Harmony Port contributors
   1. 使用 HarmonyOS 7（API 26.0.0）ArkTS / ArkUI 重写了应用界面与数据层；
   2. 新增「下载镜像加速」模块：内置多条 GitHub 加速线路，支持自动测速选线、
      线路失败自动切换、自定义代理以及下载完成后的 SHA-256 校验；
-  3. 应用发现数据复用 Komi 开源后端（https://api.github-store.org/v1）的公开只读接口。
+  3. 应用发现数据复用 Komi 开源后端（https://api.github-store.org/v1）的公开只读接口；
+  4. README 本地离线英汉词库 derived from ECDICT（https://github.com/skywind3000/ECDICT），
+     MIT License, Copyright (c) skywind3000；
+  5. README 本地渲染使用 markdown-it 14.1.0（https://github.com/markdown-it/markdown-it，
+     MIT License）、DOMPurify 3.2.4（https://github.com/cure53/DOMPurify，Apache-2.0 /
+     Mozilla Public License 2.0）与 github-markdown-css 5.8.1（https://github.com/sindresorhus/github-markdown-css，MIT License）。

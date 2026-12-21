@@ -18,6 +18,7 @@ import {
   timeAgo
 } from '../model/Models';
 import { Translator } from '../service/Translator';
+import { ReadmeWebView } from './ReadmeWebView';
 
 /** 应用详情页：仓库信息；「版本与下载资源」+「README」两个标签页，README 支持自动翻译成中文 */
 @Component
@@ -28,6 +29,14 @@ export struct RepoDetailView {
   @Prop loading: boolean = false;
   @Prop errorMsg: string = '';
   @Prop downloadingUrl: string = '';
+  /** 当前登录的 GitHub 账号（空表示未登录） */
+  @Prop githubLogin: string = '';
+  /** 当前仓库的 Star / Watch / Fork 状态 */
+  @Prop starred: boolean = false;
+  @Prop watching: boolean = false;
+  @Prop forked: boolean = false;
+  /** 正在执行的操作：star / fork / watch */
+  @Prop actionBusy: string = '';
   onBack: () => void = () => {
   };
   onRetry: () => void = () => {
@@ -35,6 +44,15 @@ export struct RepoDetailView {
   onDownload: (asset: Asset, tag: string) => void = () => {
   };
   onOpenUrl: (url: string) => void = () => {
+  };
+  /** README 里的链接：下载链接走软件内下载，普通链接走软件内网页打开 */
+  onReadmeLink: (url: string) => void = () => {
+  };
+  onStar: () => void = () => {
+  };
+  onFork: () => void = () => {
+  };
+  onWatch: () => void = () => {
   };
 
   /** 当前标签页：0 = 版本与下载资源，1 = README */
@@ -160,6 +178,73 @@ export struct RepoDetailView {
       s += '   ● ' + this.repo.language;
     }
     return s;
+  }
+
+  @Builder
+  RepoActions() {
+    Column() {
+      Row() {
+        Button(this.actionBusy === 'star' ? '处理中…' : (this.starred ? '★ 已 Star' : '☆ Star'))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.starred ? '#0B1F2A' : COLOR_TEXT)
+          .backgroundColor(this.starred ? COLOR_ACCENT : COLOR_CARD_LIGHT)
+          .height(36)
+          .borderRadius(18)
+          .layoutWeight(1)
+          .enabled(this.actionBusy === '')
+          .onClick(() => {
+            this.onStar();
+          })
+
+        Button(this.actionBusy === 'fork' ? '处理中…' : (this.forked ? '⑂ 已 Fork' : '⑂ Fork'))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.forked ? '#0B1F2A' : COLOR_TEXT)
+          .backgroundColor(this.forked ? COLOR_ACCENT : COLOR_CARD_LIGHT)
+          .height(36)
+          .borderRadius(18)
+          .layoutWeight(1)
+          .margin({ left: 8 })
+          .enabled(this.actionBusy === '')
+          .onClick(() => {
+            this.onFork();
+          })
+
+        Button(this.actionBusy === 'watch' ? '处理中…' : (this.watching ? '◉ 已订阅' : '◉ Watch'))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.watching ? '#0B1F2A' : COLOR_TEXT)
+          .backgroundColor(this.watching ? COLOR_ACCENT : COLOR_CARD_LIGHT)
+          .height(36)
+          .borderRadius(18)
+          .layoutWeight(1)
+          .margin({ left: 8 })
+          .enabled(this.actionBusy === '')
+          .onClick(() => {
+            this.onWatch();
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (this.githubLogin === '') {
+        Text('登录 GitHub 后可点 Star、Fork、Watch 订阅（点任意按钮会提示登录）')
+          .fontSize(11)
+          .fontColor(COLOR_TEXT_DIM)
+          .width('100%')
+          .margin({ top: 6 })
+      } else {
+        Text('当前登录：@' + this.githubLogin)
+          .fontSize(11)
+          .fontColor(COLOR_TEXT_DIM)
+          .width('100%')
+          .margin({ top: 6 })
+      }
+    }
+    .width('100%')
+    .margin({ top: 12 })
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -351,7 +436,7 @@ export struct RepoDetailView {
         // 翻译工具栏
         Column() {
           Row() {
-            Text('自动翻译成中文')
+            Text('自动翻译成中文（本地离线）')
               .fontSize(14)
               .fontColor(COLOR_TEXT)
               .layoutWeight(1)
@@ -364,6 +449,12 @@ export struct RepoDetailView {
           .width('100%')
           .alignItems(VerticalAlign.Center)
 
+          Text('使用应用内置离线词库翻译，不联网、不会限流；技术名词保留原文。')
+            .fontSize(11)
+            .fontColor(COLOR_TEXT_DIM)
+            .width('100%')
+            .margin({ top: 4 })
+
           if (this.translating) {
             Row() {
               LoadingProgress()
@@ -371,8 +462,8 @@ export struct RepoDetailView {
                 .height(18)
                 .color(COLOR_ACCENT)
               Text(this.translateTotal > 0
-                ? '正在翻译为中文… ' + this.translateDone.toString() + ' / ' + this.translateTotal.toString() + ' 段'
-                : '正在连接翻译服务…')
+                ? '正在本地翻译… ' + this.translateDone.toString() + ' / ' + this.translateTotal.toString() + ' 段'
+                : '正在读取本地词库…')
                 .fontSize(12)
                 .fontColor(COLOR_ACCENT)
                 .margin({ left: 8 })
@@ -413,7 +504,7 @@ export struct RepoDetailView {
             .alignItems(VerticalAlign.Center)
           } else if (this.translated !== '') {
             Row() {
-              Text(this.showOriginal ? '当前显示：原文' : '已自动翻译为中文')
+              Text(this.showOriginal ? '当前显示：原文' : '已本地离线翻译为中文（不联网、无次数限制）')
                 .fontSize(12)
                 .fontColor(COLOR_OK)
                 .layoutWeight(1)
@@ -476,18 +567,150 @@ export struct RepoDetailView {
         .borderRadius(16)
         .alignItems(HorizontalAlign.Start)
 
-        Text(this.showOriginal || this.translated === '' ? this.readme : this.translated)
-          .fontSize(13)
-          .fontColor(COLOR_TEXT_DIM)
-          .lineHeight(21)
-          .width('100%')
-          .padding(14)
-          .backgroundColor(COLOR_CARD)
-          .borderRadius(16)
-          .margin({ top: 10 })
+        Column() {
+          ReadmeWebView({
+            markdown: this.showOriginal || this.translated === '' ? this.readme : this.translated,
+            owner: this.repo.ownerLogin,
+            repo: this.repo.name,
+            branch: this.repo.defaultBranch,
+            onOpenLink: (url: string) => {
+              this.onReadmeLink(url);
+            }
+          })
+            .width('100%')
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .backgroundColor('#0d1117')
+        .borderRadius(16)
+        .clip(true)
+        .margin({ top: 10 })
       }
     }
     .width('100%')
+    .layoutWeight(1)
+  }
+
+  @Builder
+  RepoOverview() {
+    // ===== 仓库概览 =====
+    Column() {
+      Row() {
+        Text(this.repo.name)
+          .fontSize(22)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(COLOR_TEXT)
+          .layoutWeight(1)
+        if (this.repo.latestReleaseTag !== '') {
+          Text(this.repo.latestReleaseTag)
+            .fontSize(12)
+            .fontColor(COLOR_ACCENT)
+            .backgroundColor('#17384A')
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .borderRadius(10)
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (this.repo.description !== '') {
+        Text(this.repo.description)
+          .fontSize(14)
+          .fontColor(COLOR_TEXT_DIM)
+          .lineHeight(20)
+          .width('100%')
+          .margin({ top: 8 })
+      }
+
+      Text(this.statLine())
+        .fontSize(13)
+        .fontColor(COLOR_TEXT_DIM)
+        .width('100%')
+        .margin({ top: 12 })
+
+      this.RepoActions()
+
+      Row() {
+        if (this.repo.licenseName !== '') {
+          Text(this.repo.licenseName)
+            .fontSize(11)
+            .fontColor(COLOR_TEXT_DIM)
+            .backgroundColor(COLOR_CARD_LIGHT)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(10)
+            .margin({ right: 6 })
+        }
+        if (this.repo.downloadCount > 0) {
+          Text('累计下载 ' + formatCount(this.repo.downloadCount))
+            .fontSize(11)
+            .fontColor(COLOR_TEXT_DIM)
+            .backgroundColor(COLOR_CARD_LIGHT)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(10)
+            .margin({ right: 6 })
+        }
+        Text('更新于 ' + timeAgo(this.repo.updatedAt))
+          .fontSize(11)
+          .fontColor(COLOR_TEXT_DIM)
+          .backgroundColor(COLOR_CARD_LIGHT)
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .borderRadius(10)
+      }
+      .width('100%')
+      .margin({ top: 10 })
+
+      if (this.repo.topics.length > 0) {
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.repo.topics, (t: string) => {
+            Text('#' + t)
+              .fontSize(11)
+              .fontColor(COLOR_ACCENT)
+              .margin({ right: 8, top: 8 })
+          }, (t: string) => t)
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .padding(16)
+    .backgroundColor(COLOR_CARD)
+    .borderRadius(18)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  TabSwitch() {
+    // ===== 两个标签页：版本与下载资源 / README =====
+    Row() {
+      Text('版本与下载资源')
+        .fontSize(14)
+        .fontWeight(this.activeTab === 0 ? FontWeight.Bold : FontWeight.Regular)
+        .fontColor(this.activeTab === 0 ? '#0B1F2A' : COLOR_TEXT_DIM)
+        .backgroundColor(this.activeTab === 0 ? COLOR_ACCENT : COLOR_CARD)
+        .textAlign(TextAlign.Center)
+        .height(38)
+        .borderRadius(19)
+        .layoutWeight(1)
+        .onClick(() => {
+          this.activeTab = 0;
+        })
+      Text('README')
+        .fontSize(14)
+        .fontWeight(this.activeTab === 1 ? FontWeight.Bold : FontWeight.Regular)
+        .fontColor(this.activeTab === 1 ? '#0B1F2A' : COLOR_TEXT_DIM)
+        .backgroundColor(this.activeTab === 1 ? COLOR_ACCENT : COLOR_CARD)
+        .textAlign(TextAlign.Center)
+        .height(38)
+        .borderRadius(19)
+        .layoutWeight(1)
+        .margin({ left: 8 })
+        .onClick(() => {
+          this.activeTab = 1;
+        })
+    }
+    .width('100%')
+    .margin({ top: this.activeTab === 0 ? 16 : 6, bottom: 6 })
   }
 
   build() {
@@ -521,136 +744,31 @@ export struct RepoDetailView {
       .padding({ left: 12, right: 12, top: 4, bottom: 4 })
       .alignItems(VerticalAlign.Center)
 
-      Scroll() {
-        Column() {
-          // ===== 仓库概览 =====
+      if (this.activeTab === 0) {
+        Scroll() {
           Column() {
-            Row() {
-              Text(this.repo.name)
-                .fontSize(22)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(COLOR_TEXT)
-                .layoutWeight(1)
-              if (this.repo.latestReleaseTag !== '') {
-                Text(this.repo.latestReleaseTag)
-                  .fontSize(12)
-                  .fontColor(COLOR_ACCENT)
-                  .backgroundColor('#17384A')
-                  .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-                  .borderRadius(10)
-              }
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            if (this.repo.description !== '') {
-              Text(this.repo.description)
-                .fontSize(14)
-                .fontColor(COLOR_TEXT_DIM)
-                .lineHeight(20)
-                .width('100%')
-                .margin({ top: 8 })
-            }
-
-            Text(this.statLine())
-              .fontSize(13)
-              .fontColor(COLOR_TEXT_DIM)
-              .width('100%')
-              .margin({ top: 12 })
-
-            Row() {
-              if (this.repo.licenseName !== '') {
-                Text(this.repo.licenseName)
-                  .fontSize(11)
-                  .fontColor(COLOR_TEXT_DIM)
-                  .backgroundColor(COLOR_CARD_LIGHT)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(10)
-                  .margin({ right: 6 })
-              }
-              if (this.repo.downloadCount > 0) {
-                Text('累计下载 ' + formatCount(this.repo.downloadCount))
-                  .fontSize(11)
-                  .fontColor(COLOR_TEXT_DIM)
-                  .backgroundColor(COLOR_CARD_LIGHT)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(10)
-                  .margin({ right: 6 })
-              }
-              Text('更新于 ' + timeAgo(this.repo.updatedAt))
-                .fontSize(11)
-                .fontColor(COLOR_TEXT_DIM)
-                .backgroundColor(COLOR_CARD_LIGHT)
-                .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                .borderRadius(10)
-            }
-            .width('100%')
-            .margin({ top: 10 })
-
-            if (this.repo.topics.length > 0) {
-              Flex({ wrap: FlexWrap.Wrap }) {
-                ForEach(this.repo.topics, (t: string) => {
-                  Text('#' + t)
-                    .fontSize(11)
-                    .fontColor(COLOR_ACCENT)
-                    .margin({ right: 8, top: 8 })
-                }, (t: string) => t)
-              }
-              .width('100%')
-            }
-          }
-          .width('100%')
-          .padding(16)
-          .backgroundColor(COLOR_CARD)
-          .borderRadius(18)
-          .alignItems(HorizontalAlign.Start)
-
-          // ===== 两个标签页：版本与下载资源 / README =====
-          Row() {
-            Text('版本与下载资源')
-              .fontSize(14)
-              .fontWeight(this.activeTab === 0 ? FontWeight.Bold : FontWeight.Regular)
-              .fontColor(this.activeTab === 0 ? '#0B1F2A' : COLOR_TEXT_DIM)
-              .backgroundColor(this.activeTab === 0 ? COLOR_ACCENT : COLOR_CARD)
-              .textAlign(TextAlign.Center)
-              .height(38)
-              .borderRadius(19)
-              .layoutWeight(1)
-              .onClick(() => {
-                this.activeTab = 0;
-              })
-            Text('README')
-              .fontSize(14)
-              .fontWeight(this.activeTab === 1 ? FontWeight.Bold : FontWeight.Regular)
-              .fontColor(this.activeTab === 1 ? '#0B1F2A' : COLOR_TEXT_DIM)
-              .backgroundColor(this.activeTab === 1 ? COLOR_ACCENT : COLOR_CARD)
-              .textAlign(TextAlign.Center)
-              .height(38)
-              .borderRadius(19)
-              .layoutWeight(1)
-              .margin({ left: 8 })
-              .onClick(() => {
-                this.activeTab = 1;
-              })
-          }
-          .width('100%')
-          .margin({ top: 16, bottom: 6 })
-
-          if (this.activeTab === 0) {
+            this.RepoOverview()
+            this.TabSwitch()
             this.ReleaseSection()
-          } else {
-            this.ReadmeSection()
+            Blank().height(24)
           }
-
-          Blank().height(24)
+          .width('100%')
+          .padding({ left: 14, right: 14 })
         }
         .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+      } else {
+        // README 标签页：标签栏固定在顶部，下面整块区域交给 Web 渲染，由 Web 自己滚动，排版接近 GitHub 原页面
+        Column() {
+          this.TabSwitch()
+          this.ReadmeSection()
+        }
+        .width('100%')
+        .layoutWeight(1)
         .padding({ left: 14, right: 14 })
       }
-      .width('100%')
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring)
     }
     .width('100%')
     .height('100%')

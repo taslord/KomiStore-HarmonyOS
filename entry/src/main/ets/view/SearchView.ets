@@ -1,3 +1,4 @@
+import { inputMethod } from '@kit.IMEKit';
 import { Api } from '../service/Api';
 import {
   COLOR_ACCENT,
@@ -7,7 +8,9 @@ import {
   COLOR_SURFACE,
   COLOR_TEXT,
   COLOR_TEXT_DIM,
-  Repo
+  Repo,
+  SearchPage,
+  formatCount
 } from '../model/Models';
 import { RepoCard } from './RepoCard';
 
@@ -26,6 +29,8 @@ const SORT_OPTIONS: SortOption[] = [
 /** 搜索页：按关键词搜索 GitHub 仓库（经 Komi 开源后端） */
 @Component
 export struct SearchView {
+  /** 登录 GitHub 后传入 Token，可提高官方搜索接口的请求限额 */
+  @Prop githubToken: string = '';
   onOpen: (repo: Repo) => void = () => {
   };
   @State query: string = '';
@@ -36,7 +41,25 @@ export struct SearchView {
   @State searched: boolean = false;
   @State endReached: boolean = false;
   @State totalShown: number = 0;
+  @State totalCount: number = 0;
+  @State source: string = '';
   private pageOffset: number = 0;
+
+  /** 点击搜索后收起手机软键盘，避免键盘挡住搜索结果 */
+  private hideKeyboard(): void {
+    try {
+      this.getUIContext().getFocusController().clearFocus();
+    } catch (e) {
+      // 忽略失焦异常
+    }
+    try {
+      inputMethod.getController().stopInputSession().catch(() => {
+        // 忽略收起键盘异常
+      });
+    } catch (e) {
+      // 忽略输入法控制器异常
+    }
+  }
 
   private async doSearch(reset: boolean): Promise<void> {
     const q: string = this.query.trim();
@@ -52,21 +75,33 @@ export struct SearchView {
       this.pageOffset = 0;
       this.errorMsg = '';
       this.endReached = false;
+      this.totalCount = 0;
+      this.source = '';
     }
     try {
-      const list: Repo[] = await Api.search(q, this.sort, 20, this.pageOffset);
+      const page: SearchPage = await Api.search(q, this.sort, 20, this.pageOffset, this.githubToken);
+      const list: Repo[] = page.items;
+      let mergedCount: number = list.length;
       if (reset) {
         this.results = list;
+        this.source = page.source;
+        this.totalCount = page.source === 'github' ? page.total : 0;
       } else {
         const merged: Repo[] = this.results.slice();
         for (let i = 0; i < list.length; i++) {
           merged.push(list[i]);
         }
         this.results = merged;
+        mergedCount = merged.length;
+        if (this.source === 'github' && page.total > this.totalCount) {
+          this.totalCount = page.total;
+        }
       }
       this.pageOffset = this.pageOffset + list.length;
       this.totalShown = this.pageOffset;
-      this.endReached = list.length < 20;
+      const hitPageLimit: boolean = this.totalCount > 0 && mergedCount >= this.totalCount;
+      const hitApiCap: boolean = mergedCount >= 1000;
+      this.endReached = list.length < 20 || hitPageLimit || hitApiCap;
       this.searched = true;
       this.errorMsg = '';
     } catch (e) {
@@ -74,6 +109,16 @@ export struct SearchView {
       this.errorMsg = err.message === undefined ? '搜索失败' : err.message;
     }
     this.loading = false;
+  }
+
+  private resultSummary(): string {
+    if (this.totalCount > this.results.length) {
+      return 'GitHub 共找到 ' + formatCount(this.totalCount) + ' 个仓库，已加载 ' + this.results.length.toString() + ' 个';
+    }
+    if (this.source === 'github' && this.totalCount > 0) {
+      return 'GitHub 共找到 ' + formatCount(this.totalCount) + ' 个仓库，已全部加载';
+    }
+    return '共加载 ' + this.results.length.toString() + ' 个仓库';
   }
 
   build() {
@@ -86,21 +131,47 @@ export struct SearchView {
         .padding({ left: 16, right: 16, top: 10, bottom: 8 })
 
       Row() {
-        TextInput({ placeholder: '输入关键词搜索 GitHub 仓库', text: this.query })
-          .placeholderColor(COLOR_TEXT_DIM)
-          .fontColor(COLOR_TEXT)
-          .fontSize(15)
-          .backgroundColor(COLOR_CARD)
-          .height(44)
-          .borderRadius(14)
-          .layoutWeight(1)
-          .enterKeyType(EnterKeyType.Search)
-          .onChange((value: string) => {
-            this.query = value;
-          })
-          .onSubmit((enterKey: EnterKeyType) => {
-            this.doSearch(true);
-          })
+        Stack({ alignContent: Alignment.End }) {
+          TextInput({ placeholder: '输入关键词搜索 GitHub 仓库', text: this.query })
+            .id('searchInput')
+            .placeholderColor(COLOR_TEXT_DIM)
+            .fontColor(COLOR_TEXT)
+            .fontSize(15)
+            .backgroundColor(COLOR_CARD)
+            .height(44)
+            .width('100%')
+            .borderRadius(14)
+            .padding({ left: 14, right: this.query !== '' ? 40 : 14 })
+            .enterKeyType(EnterKeyType.Search)
+            .onChange((value: string) => {
+              this.query = value;
+            })
+            .onSubmit((enterKey: EnterKeyType) => {
+              this.hideKeyboard();
+              this.doSearch(true);
+            })
+          if (this.query !== '') {
+            Text('✕')
+              .fontSize(15)
+              .fontColor(COLOR_TEXT_DIM)
+              .padding({ left: 10, right: 12, top: 8, bottom: 8 })
+              .margin({ right: 2 })
+              .onClick(() => {
+                // 清空搜索框并立刻聚焦输入框，直接弹出手机键盘
+                this.query = '';
+                this.errorMsg = '';
+                setTimeout(() => {
+                  try {
+                    focusControl.requestFocus('searchInput');
+                  } catch (e) {
+                    // 忽略聚焦异常
+                  }
+                }, 60);
+              })
+          }
+        }
+        .height(44)
+        .layoutWeight(1)
         Button('搜索')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
@@ -110,6 +181,7 @@ export struct SearchView {
           .borderRadius(14)
           .margin({ left: 8 })
           .onClick(() => {
+            this.hideKeyboard();
             this.doSearch(true);
           })
       }
@@ -183,7 +255,7 @@ export struct SearchView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.results.length > 0) {
-        Text('共加载 ' + this.totalShown.toString() + ' 个结果')
+        Text(this.resultSummary())
           .fontSize(12)
           .fontColor(COLOR_TEXT_DIM)
           .width('100%')

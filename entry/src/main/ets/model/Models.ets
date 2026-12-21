@@ -135,6 +135,47 @@ export interface RepoDetail {
   readme: string;
 }
 
+export interface SearchPage {
+  items: Repo[];
+  total: number;
+  source: string;
+}
+
+export interface GitHubUser {
+  login: string;
+  name: string;
+  avatarUrl: string;
+}
+
+/** GitHub OAuth 设备码登录（网页登录）信息 */
+export interface DeviceCodeInfo {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+}
+
+/** 轮询设备码授权结果 */
+export interface DevicePollResult {
+  /** ok / pending / slow_down / expired / denied / error */
+  status: string;
+  token: string;
+  interval: number;
+  message: string;
+}
+
+export interface ViewerState {
+  starred: boolean;
+  watching: boolean;
+  forked: boolean;
+}
+
+export interface ForkResult {
+  fullName: string;
+  htmlUrl: string;
+}
+
 export interface MirrorDef {
   id: string;
   name: string;
@@ -150,6 +191,8 @@ export interface MirrorHealth {
   latency: number;
   /** 测速样本估算的下行速度（字节/秒）；0 表示未知 */
   speed: number;
+  /** 该线路是否支持 Range 分段请求（206）；不支持时下载自动改用单连接，避免多连接整文件流卡死 */
+  rangeOk: boolean;
   checkedAt: number;
 }
 

@@ -18,9 +18,16 @@ const MAX_SEGMENTS: number = 3;
 const MULTI_SEGMENT_MIN: number = 1024 * 1024;
 /** 看门狗：超过该时间没有任何数据/响应，判定线路卡死（毫秒） */
 const STALL_TIMEOUT: number = 20000;
+/** 每次 Range 请求的大小：小块请求更容易穿过加速代理（部分代理对大 Range 会一直不吐数据直到超时） */
+const CHUNK_SIZE: number = 1024 * 1024;
 /** 合并分片时的缓冲区大小 */
 const COPY_BUFFER_SIZE: number = 256 * 1024;
 const PARTS_DIR_NAME: string = '.parts';
+
+interface ChunkOutcome {
+  code: number;
+  bytes: number;
+}
 
 interface AttemptToken {
   aborted: boolean;
@@ -443,14 +450,14 @@ export class DownloadManager {
     token.failers = [];
   }
 
-  private static planSegments(total: number): SegmentPlan[] {
+  private static planSegments(total: number, allowMulti: boolean): SegmentPlan[] {
     const segs: SegmentPlan[] = [];
     if (total <= 0) {
       segs.push({ index: 0, start: 0, end: -1, length: -1 });
       return segs;
     }
     let count: number = 1;
-    if (total >= MULTI_SEGMENT_MIN) {
+    if (allowMulti && total >= MULTI_SEGMENT_MIN) {
       count = MAX_SEGMENTS;
       const minCount: number = Math.ceil(total / (512 * 1024));
       if (count > minCount) {
@@ -611,7 +618,11 @@ export class DownloadManager {
       // 目录已存在
     }
     const total: number = item.size > 0 ? item.size : 0;
-    const segs: SegmentPlan[] = DownloadManager.planSegments(total);
+    // 只有「直连 GitHub + 支持 Range（206）」才启用 3 段并发；
+    // 第三方加速代理一律单连接整文件下载：很多代理限制并发/大 Range 会一直不吐数据直到超时（错误码 2300028）
+    const mh: MirrorHealth | undefined = HealthStore.get(m.id);
+    const allowMulti: boolean = m.id === 'direct' && (mh === undefined ? true : mh.rangeOk);
+    const segs: SegmentPlan[] = DownloadManager.planSegments(total, allowMulti);
     const written: number[] = [];
     const pending: Promise<void>[] = [];
     let lastActivity: number = Date.now();
@@ -724,198 +735,91 @@ export class DownloadManager {
     return finalPath;
   }
 
-  /**
-   * 下载一个分片（支持 Range 与断点续传）。
-   * 如果线路忽略 Range 返回 200 整文件，会自动丢弃段首之前的字节、只写入本段范围。
-   */
-  private static fetchSegment(item: DownloadItem, m: MirrorDef, seg: SegmentPlan, url: string,
-    partPath: string, token: AttemptToken, have: number,
-    onBytes: (segIndex: number, size: number) => void, onActivity: () => void): Promise<void> {
-    return new Promise<void>((resolve: () => void, reject: (reason: Error) => void) => {
-      if (token.aborted) {
-        reject(new Error('已中止'));
-        return;
-      }
-      let settled: boolean = false;
-      let fileObj: fs.File | null = null;
-      let req: http.HttpRequest | null = null;
-      let writtenLocal: number = have;
-      let skip: number = 0;
-      let limit: number = seg.length;
-      let statusKnown: boolean = false;
-      let ended: boolean = false;
-      const queue: ArrayBuffer[] = [];
+  private static delay(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => {
+        resolve();
+      }, ms);
+    });
+  }
 
-      const closeFd = (): void => {
-        if (fileObj !== null) {
-          try {
-            fs.closeSync(fileObj.fd);
-          } catch (e) {
-            // 忽略
-          }
-          fileObj = null;
-        }
-      };
+  /**
+   * 发起一次流式 HTTP 请求，收到数据块立刻回调 onChunk（不等待 Promise 解析，HarmonyOS 的 requestInStream 要到响应结束才 resolve）。
+   * 只识别 200/206 与 text/html 错误页；用于小块 Range 下载或整文件流式下载。
+   */
+  private static requestChunkStream(url: string, header: Record<string, string>, token: AttemptToken,
+    onChunk: (chunk: ArrayBuffer) => void, onActivity: () => void): Promise<ChunkOutcome> {
+    return new Promise<ChunkOutcome>((resolve: (r: ChunkOutcome) => void, reject: (reason: Error) => void) => {
+      const reqObj: http.HttpRequest = http.createHttp();
+      token.reqs.push(reqObj);
+      let done: boolean = false;
+      let ended: boolean = false;
+      let status: number = 0;
+      let bytes: number = 0;
+      let contentType: string = '';
+
       const cleanup = (): void => {
-        closeFd();
-        if (req !== null) {
-          try {
-            req.destroy();
-          } catch (e) {
-            // 忽略
-          }
+        try {
+          reqObj.destroy();
+        } catch (e) {
+          // 忽略
         }
       };
-      const fail = (msg: string): void => {
-        if (settled) {
+      const failReq = (msg: string): void => {
+        if (done) {
           return;
         }
-        settled = true;
+        done = true;
         cleanup();
         reject(new Error(msg));
       };
-      const succeed = (): void => {
-        if (settled) {
+      const succeedReq = (): void => {
+        if (done) {
           return;
         }
-        settled = true;
+        done = true;
         cleanup();
-        resolve();
+        resolve({ code: status === 0 ? 206 : status, bytes: bytes });
       };
 
-      const openAppend = (): void => {
-        fileObj = fs.openSync(partPath, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
-      };
-
-      const consume = (chunk: ArrayBuffer): void => {
-        let data: ArrayBuffer = chunk;
-        if (skip > 0) {
-          if (data.byteLength <= skip) {
-            skip -= data.byteLength;
-            return;
-          }
-          data = data.slice(skip);
-          skip = 0;
-        }
-        if (limit >= 0) {
-          const remain: number = limit - writtenLocal;
-          if (remain <= 0) {
-            return;
-          }
-          if (data.byteLength > remain) {
-            data = data.slice(0, remain);
-          }
-        }
-        if (data.byteLength <= 0) {
+      reqObj.on('headersReceive', (headerObj: Object) => {
+        if (done) {
           return;
         }
-        try {
-          if (fileObj === null) {
-            fail('分片文件未打开');
-            return;
+        const h: Record<string, Object> = headerObj as Record<string, Object>;
+        let ct: Object | undefined = h['content-type'];
+        if (ct === undefined) {
+          ct = h['Content-Type'];
+        }
+        if (typeof ct === 'string') {
+          contentType = ct.toLowerCase();
+          if (contentType.indexOf('text/html') >= 0) {
+            failReq('HTTP 错误页（线路返回了网页而不是文件）');
           }
-          fs.writeSync(fileObj.fd, data);
-        } catch (e) {
-          fail('写入分片文件失败，请检查存储空间');
-          return;
         }
-        writtenLocal += data.byteLength;
-        onBytes(seg.index, writtenLocal);
-        if (limit >= 0 && writtenLocal >= limit) {
-          ended = true;
-          succeed();
-        }
-      };
-
-      const checkComplete = (): void => {
-        if (settled || !statusKnown || !ended) {
-          return;
-        }
-        if (limit >= 0 && writtenLocal < limit) {
-          fail('线路 ' + m.name + ' 数据不完整（' + writtenLocal.toString() + '/' + limit.toString() + '）');
-          return;
-        }
-        succeed();
-      };
-
-      const prepareStatus = (code: number): void => {
-        if (seg.length > 0) {
-          if (code === 206) {
-            // 服务端按 Range 返回，直接从已有字节之后追加
-            skip = 0;
-            limit = seg.length;
-            return;
-          }
-          // 返回 200：整文件流，重置分片并只截取本段范围
-          closeFd();
-          try {
-            fs.truncateSync(partPath, 0);
-          } catch (e) {
-            // 忽略
-          }
-          openAppend();
-          writtenLocal = 0;
-          onBytes(seg.index, 0);
-          skip = seg.start;
-          limit = seg.length;
-        } else {
-          // 大小未知：整文件重新写入
-          closeFd();
-          try {
-            fs.truncateSync(partPath, 0);
-          } catch (e) {
-            // 忽略
-          }
-          openAppend();
-          writtenLocal = 0;
-          onBytes(seg.index, 0);
-          skip = 0;
-          limit = -1;
-        }
-      };
-
-      try {
-        openAppend();
-      } catch (e) {
-        fail('无法创建分片文件，请检查存储空间');
-        return;
-      }
-
-      token.failers.push((msg: string): void => {
-        fail(msg);
       });
 
-      const reqObj: http.HttpRequest = http.createHttp();
-      req = reqObj;
-      token.reqs.push(reqObj);
-
-      const header: Record<string, string> = {
-        'User-Agent': 'KomiStore-Harmony/1.0',
-        'Accept': '*/*',
-        'Accept-Encoding': 'identity'
-      };
-      if (seg.length > 0) {
-        header['Range'] = 'bytes=' + (seg.start + have).toString() + '-' + seg.end.toString();
-      }
-
       reqObj.on('dataReceive', (chunk: ArrayBuffer) => {
-        if (settled) {
+        if (done) {
           return;
         }
         onActivity();
-        if (!statusKnown) {
-          queue.push(chunk);
-          return;
+        bytes += chunk.byteLength;
+        try {
+          onChunk(chunk);
+        } catch (e) {
+          const err = e as Error;
+          failReq(err.message === undefined ? '写入分片文件失败，请检查存储空间' : err.message);
         }
-        consume(chunk);
       });
+
       reqObj.on('dataEnd', () => {
-        if (settled) {
+        if (done) {
           return;
         }
         onActivity();
         ended = true;
-        checkComplete();
+        succeedReq();
       });
 
       const options: http.HttpRequestOptions = {
@@ -925,41 +829,199 @@ export class DownloadManager {
         readTimeout: 20000,
         usingCache: false
       };
-
       reqObj.requestInStream(url, options).then((code: number) => {
-        if (settled) {
+        if (done) {
           return;
         }
-        onActivity();
-        statusKnown = true;
+        status = code;
         if (code !== 200 && code !== 206) {
-          fail('线路 ' + m.name + ' 返回 HTTP ' + code.toString());
+          failReq('HTTP ' + code.toString());
           return;
         }
-        try {
-          prepareStatus(code);
-        } catch (e) {
-          fail('无法写入分片文件，请检查存储空间');
-          return;
+        if (ended) {
+          succeedReq();
         }
-        for (let i = 0; i < queue.length; i++) {
-          if (settled) {
-            break;
-          }
-          consume(queue[i]);
-        }
-        queue.length = 0;
-        checkComplete();
       }).catch((err: BusinessError) => {
-        if (settled) {
+        if (done) {
           return;
         }
         const codeText: string = err.code ? err.code.toString() : '未知';
-        fail('线路 ' + m.name + ' 下载中断（错误码 ' + codeText + '）');
+        failReq('错误码 ' + codeText);
       });
     });
   }
 
+  /**
+   * 下载一个分片（断点续传 + 小块 Range）。
+   * - 支持 Range 的线路：每次只请求 1MB 的 Range 小块，收到数据立刻追加写入；中途断线会从已写入的字节处自动续传重试；
+   * - 不支持 Range（返回 200）或文件大小未知的线路：单连接整文件流式下载；
+   */
+  private static async fetchSegment(item: DownloadItem, m: MirrorDef, seg: SegmentPlan, url: string,
+    partPath: string, token: AttemptToken, have: number,
+    onBytes: (segIndex: number, size: number) => void, onActivity: () => void): Promise<void> {
+    let fileObj: fs.File | null = null;
+    let writtenLocal: number = have;
+    try {
+      fileObj = fs.openSync(partPath, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+    } catch (e) {
+      throw new Error('无法创建分片文件，请检查存储空间');
+    }
+
+    const mh: MirrorHealth | undefined = HealthStore.get(m.id);
+    const fullStream: boolean = seg.length < 0 || (mh !== undefined && !mh.rangeOk);
+
+    try {
+      if (fullStream) {
+        // 整文件流式下载：先清空分片，从头写入
+        try {
+          if (fileObj !== null) {
+            fs.closeSync(fileObj.fd);
+          }
+        } catch (e) {
+          // 忽略
+        }
+        fileObj = null;
+        try {
+          fs.truncateSync(partPath, 0);
+        } catch (e) {
+          // 忽略
+        }
+        fileObj = fs.openSync(partPath, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.APPEND);
+        writtenLocal = 0;
+        onBytes(seg.index, 0);
+        const header: Record<string, string> = {
+          'User-Agent': 'KomiStore-Harmony/1.0',
+          'Accept': '*/*',
+          'Accept-Encoding': 'identity'
+        };
+        await DownloadManager.requestChunkStream(url, header, token, (chunk: ArrayBuffer) => {
+          if (fileObj === null) {
+            throw new Error('分片文件未打开');
+          }
+          const remain: number = seg.length - writtenLocal;
+          if (seg.length >= 0 && remain <= 0) {
+            throw new Error('__DONE__');
+          }
+          let data: ArrayBuffer = chunk;
+          if (seg.length >= 0 && data.byteLength > remain) {
+            data = data.slice(0, remain);
+          }
+          if (data.byteLength > 0) {
+            fs.writeSync(fileObj.fd, data);
+            writtenLocal += data.byteLength;
+            onBytes(seg.index, writtenLocal);
+          }
+          if (seg.length >= 0 && writtenLocal >= seg.length) {
+            throw new Error('__DONE__');
+          }
+        }, onActivity);
+        if (seg.length >= 0 && writtenLocal < seg.length) {
+          throw new Error('数据不完整（' + writtenLocal.toString() + '/' + seg.length.toString() + '）');
+        }
+        if (writtenLocal <= 0) {
+          throw new Error('未收到数据');
+        }
+        return;
+      }
+
+      // 小块 Range 下载：每次 1MB，收到多少写多少，失败自动从已写入处续传
+      let fails: number = 0;
+      while (writtenLocal < seg.length) {
+        if (token.aborted) {
+          throw new Error('已中止');
+        }
+        const reqStart: number = seg.start + writtenLocal;
+        let reqEnd: number = reqStart + CHUNK_SIZE - 1;
+        if (reqEnd > seg.end) {
+          reqEnd = seg.end;
+        }
+        const expected: number = reqEnd - reqStart + 1;
+        const startWritten: number = writtenLocal;
+        let got: number = 0;
+        const header: Record<string, string> = {
+          'User-Agent': 'KomiStore-Harmony/1.0',
+          'Accept': '*/*',
+          'Accept-Encoding': 'identity',
+          'Range': 'bytes=' + reqStart.toString() + '-' + reqEnd.toString()
+        };
+        try {
+          const outcome: ChunkOutcome = await DownloadManager.requestChunkStream(url, header, token,
+            (chunk: ArrayBuffer) => {
+              if (fileObj === null) {
+                throw new Error('分片文件未打开');
+              }
+              const remain: number = seg.length - writtenLocal;
+              if (remain <= 0) {
+                throw new Error('__DONE__');
+              }
+              let data: ArrayBuffer = chunk;
+              if (data.byteLength > remain) {
+                data = data.slice(0, remain);
+              }
+              if (data.byteLength > 0) {
+                fs.writeSync(fileObj.fd, data);
+                got += data.byteLength;
+                writtenLocal += data.byteLength;
+                onBytes(seg.index, writtenLocal);
+              }
+              if (writtenLocal >= seg.length) {
+                throw new Error('__DONE__');
+              }
+            }, onActivity);
+          if (outcome.code !== 200 && outcome.code !== 206) {
+            throw new Error('HTTP ' + outcome.code.toString());
+          }
+          if (got < expected) {
+            if (writtenLocal > startWritten && fails < 8) {
+              fails++;
+              await DownloadManager.delay(400);
+              continue;
+            }
+            throw new Error('数据不完整（' + got.toString() + '/' + expected.toString() + '）');
+          }
+          fails = 0;
+        } catch (e) {
+          const err = e as Error;
+          const msg: string = err.message === undefined ? '下载中断' : err.message;
+          if (msg === '__DONE__') {
+            return;
+          }
+          if (token.aborted) {
+            throw new Error('已中止');
+          }
+          const progressed: boolean = writtenLocal > startWritten;
+          if (msg.startsWith('错误码') && progressed && fails < 8) {
+            // 这一块已经下了一部分：保留已写入数据，稍后从断点继续同一块
+            fails++;
+            await DownloadManager.delay(400);
+            continue;
+          }
+          if (msg.startsWith('错误码')) {
+            throw new Error('线路 ' + m.name + ' 下载中断（' + msg + '）');
+          }
+          throw new Error('线路 ' + m.name + ' ' + msg);
+        }
+      }
+    } catch (e) {
+      const err = e as Error;
+      const msg: string = err.message === undefined ? '下载中断' : err.message;
+      if (msg === '__DONE__') {
+        return;
+      }
+      if (token.aborted) {
+        throw new Error('已中止');
+      }
+      throw new Error(msg.startsWith('线路 ') ? msg : '线路 ' + m.name + ' ' + msg);
+    } finally {
+      if (fileObj !== null) {
+        try {
+          fs.closeSync(fileObj.fd);
+        } catch (e) {
+          // 忽略
+        }
+      }
+    }
+  }
   /** 把所有分片按顺序合并成最终文件，成功后删除全部分片与临时目录 */
   private static async mergeParts(segs: SegmentPlan[], partDir: string, finalPath: string): Promise<void> {
     const outFile: fs.File = fs.openSync(finalPath, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);

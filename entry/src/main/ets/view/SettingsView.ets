@@ -22,6 +22,11 @@ export struct SettingsView {
   @Prop settings: Settings = defaultSettings();
   @Prop health: MirrorHealth[] = [];
   @Prop testing: boolean = false;
+  @Prop githubLogin: string = '';
+  @Prop githubName: string = '';
+  @Prop mirrorFeedCount: number = 0;
+  @Prop mirrorFeedUpdated: string = '';
+  @Prop mirrorFeedRefreshing: boolean = false;
   onChange: (s: Settings) => void = () => {
   };
   onTest: () => void = () => {
@@ -29,6 +34,12 @@ export struct SettingsView {
   onReset: () => void = () => {
   };
   onToast: (msg: string) => void = () => {
+  };
+  onGithubLogin: () => void = () => {
+  };
+  onGithubLogout: () => void = () => {
+  };
+  onRefreshMirrors: () => void = () => {
   };
   @State customText: string = '';
 
@@ -93,6 +104,71 @@ export struct SettingsView {
           .fontColor(COLOR_TEXT)
           .width('100%')
           .padding({ top: 10, bottom: 8 })
+
+        // ===== GitHub 账号 =====
+        Column() {
+          Row() {
+            Column() {
+              Text('GitHub 账号')
+                .fontSize(16)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(COLOR_TEXT)
+              if (this.githubLogin !== '') {
+                Text('已登录：@' + this.githubLogin + (this.githubName !== '' ? '（' + this.githubName + '）' : ''))
+                  .fontSize(13)
+                  .fontColor(COLOR_OK)
+                  .margin({ top: 3 })
+                Text('可以在仓库详情页点 Star、Fork、Watch 订阅，也可以在底栏「我的」页面查看 Star / Fork 过的仓库；登录令牌仅保存在本机。')
+                  .fontSize(12)
+                  .fontColor(COLOR_TEXT_DIM)
+                  .margin({ top: 3 })
+                  .lineHeight(17)
+              } else {
+                Text('未登录。使用 GitHub 网页登录（不需要填写 Token），登录后可在「我的」查看 Star / Fork 仓库，并提高搜索接口请求限额。')
+                  .fontSize(12)
+                  .fontColor(COLOR_TEXT_DIM)
+                  .margin({ top: 3 })
+                  .lineHeight(17)
+              }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+          }
+          .width('100%')
+
+          if (this.githubLogin === '') {
+            Button('GitHub 网页登录')
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#0B1F2A')
+              .backgroundColor(COLOR_ACCENT)
+              .height(40)
+              .borderRadius(20)
+              .width('100%')
+              .margin({ top: 12 })
+              .onClick(() => {
+                this.onGithubLogin();
+              })
+          } else {
+            Button('退出 GitHub 登录')
+              .fontSize(14)
+              .fontColor(COLOR_TEXT)
+              .backgroundColor(COLOR_CARD_LIGHT)
+              .height(40)
+              .borderRadius(20)
+              .width('100%')
+              .margin({ top: 12 })
+              .onClick(() => {
+                this.onGithubLogout();
+              })
+          }
+        }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(COLOR_CARD)
+        .borderRadius(18)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ bottom: 14 })
 
         // ===== 镜像加速 =====
         Column() {
@@ -346,6 +422,47 @@ export struct SettingsView {
         .width('100%')
         .margin({ top: 12 })
 
+        // ===== 在线线路订阅 =====
+        Column() {
+          Text('在线线路订阅')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_TEXT)
+            .width('100%')
+          Text(this.mirrorFeedCount > 0
+            ? '已加载 ' + this.mirrorFeedCount.toString() + ' 条在线线路' + (this.mirrorFeedUpdated !== '' ? ' · 更新于 ' + this.mirrorFeedUpdated : '')
+            : '尚未同步在线线路（当前仅使用内置线路与自定义代理）')
+            .fontSize(13)
+            .fontColor(this.mirrorFeedCount > 0 ? COLOR_OK : COLOR_TEXT_DIM)
+            .width('100%')
+            .margin({ top: 6 })
+          Text('代理线路用久了容易失效。软件会定期从 GitHub 仓库里的 mirrors.json 拉取最新可用线路，并自动合并进下载线路列表；以后换线路只需更新 mirrors.json，不用重装软件。')
+            .fontSize(11)
+            .fontColor(COLOR_TEXT_DIM)
+            .width('100%')
+            .lineHeight(16)
+            .margin({ top: 4 })
+          Button(this.mirrorFeedRefreshing ? '正在更新在线线路…' : '从网络更新线路')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#0B1F2A')
+            .backgroundColor(COLOR_ACCENT)
+            .height(40)
+            .width('100%')
+            .borderRadius(20)
+            .enabled(!this.mirrorFeedRefreshing)
+            .margin({ top: 10 })
+            .onClick(() => {
+              this.onRefreshMirrors();
+            })
+        }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(COLOR_CARD)
+        .borderRadius(18)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: 18 })
+
         // ===== 关于 =====
         Column() {
           Text('关于')
@@ -353,7 +470,7 @@ export struct SettingsView {
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_TEXT)
             .width('100%')
-          Text('Komi Store 鸿蒙版 1.0.0')
+          Text('Komi Store 鸿蒙版 1.3.4')
             .fontSize(12)
             .fontColor(COLOR_TEXT_DIM)
             .margin({ top: 6 })
