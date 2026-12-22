@@ -29,6 +29,8 @@ interface SearchOutcome {
 export class Api {
   /** GitHub 官方接口等待上限：超过后先用已经并发完成的后端结果，避免网络慢时卡 25 秒 */
   private static readonly OFFICIAL_WAIT_MS: number = 2200;
+  /** 最近一次成功获取的 Release 列表缓存：后端和官方都失败时兜底展示 */
+  private static releaseCache: Map<string, Release[]> = new Map<string, Release[]>();
 
   private static wrapSearch(src: string, task: Promise<SearchPage>): Promise<SearchOutcome> {
     return task.then((page: SearchPage): SearchOutcome => {
@@ -135,10 +137,7 @@ export class Api {
     return out;
   }
 
-  /** 某个仓库的全部 Release（含资源列表与 SHA-256 摘要） */
-  static async getReleases(owner: string, name: string): Promise<Release[]> {
-    const path: string = '/releases/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) + '?page=1&per_page=50';
-    const body: string = await Api.getJson(path, 25000);
+  private static parseReleases(body: string): Release[] {
     const raw: RawRelease[] = JSON.parse(body) as RawRelease[];
     const out: Release[] = [];
     if (raw !== undefined && raw !== null) {
@@ -153,22 +152,65 @@ export class Api {
     return out;
   }
 
-  /** 仓库 README 文本（后端返回 base64） */
-  static async getReadme(owner: string, name: string): Promise<string> {
+  /**
+   * 某个仓库的全部 Release（含资源列表与 SHA-256 摘要）。
+   * 优先走 Komi 后端；后端 5xx/429/超时/网络异常时自动改用 GitHub 官方接口兜底；
+   * 两边都失败时返回上次成功获取的缓存（如果有）。
+   */
+  static async getReleases(owner: string, name: string, token: string): Promise<Release[]> {
+    const cacheKey: string = (owner + '/' + name).toLowerCase();
+    let backendErr: string = '';
+    try {
+      const path: string = '/releases/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) +
+        '?page=1&per_page=50';
+      // 后端正常 2~3 秒返回，等待上限设为 8 秒，超时就交给官方接口兜底
+      const body: string = await Api.getJson(path, 8000);
+      const out: Release[] = Api.parseReleases(body);
+      Api.releaseCache.set(cacheKey, out);
+      return out;
+    } catch (e) {
+      const err = e as Error;
+      backendErr = err.message === undefined ? '服务返回错误' : err.message;
+    }
+    try {
+      const official: Release[] = await GitHub.getReleases(owner, name, token);
+      Api.releaseCache.set(cacheKey, official);
+      return official;
+    } catch (e2) {
+      const cached: Release[] | undefined = Api.releaseCache.get(cacheKey);
+      if (cached !== undefined) {
+        return cached;
+      }
+      throw new Error((backendErr !== '' ? backendErr : '获取版本失败') + '，请点击重试或稍后再试');
+    }
+  }
+
+  private static decodeBase64Text(content: string): string {
+    if (content === '') {
+      return '';
+    }
+    const clean: string = content.replace(/\s/g, '');
+    const helper: util.Base64Helper = new util.Base64Helper();
+    const bytes: Uint8Array = helper.decodeSync(clean);
+    const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+    return decoder.decodeWithStream(bytes, { stream: false });
+  }
+
+  /** 仓库 README 文本（后端返回 base64，后端异常时用 GitHub 官方接口兜底） */
+  static async getReadme(owner: string, name: string, token: string): Promise<string> {
     try {
       const path: string = '/readme/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name);
-      const body: string = await Api.getJson(path, 20000);
+      const body: string = await Api.getJson(path, 8000);
       const data: RawReadme = JSON.parse(body) as RawReadme;
       const content: string = data.content === undefined || data.content === null ? '' : data.content;
-      if (content === '') {
-        return '';
-      }
-      const clean: string = content.replace(/\s/g, '');
-      const helper: util.Base64Helper = new util.Base64Helper();
-      const bytes: Uint8Array = helper.decodeSync(clean);
-      const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
-      return decoder.decodeWithStream(bytes, { stream: false });
+      return Api.decodeBase64Text(content);
     } catch (e) {
+      // 后端不可用时尝试 GitHub 官方 README 接口
+    }
+    try {
+      const b64: string = await GitHub.getReadmeBase64(owner, name, token);
+      return Api.decodeBase64Text(b64);
+    } catch (e2) {
       return '';
     }
   }

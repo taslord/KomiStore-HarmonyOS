@@ -418,8 +418,8 @@ struct Index {
     this.detailError = '';
     try {
       // Release 列表与 README 并行请求，避免串行等待导致详情页打开慢一倍
-      const rdTask: Promise<string> = Api.getReadme(parts[0], parts[1]);
-      const rel: Release[] = await Api.getReleases(parts[0], parts[1]);
+      const rdTask: Promise<string> = Api.getReadme(parts[0], parts[1], this.ghToken);
+      const rel: Release[] = await Api.getReleases(parts[0], parts[1], this.ghToken);
       const rd: string = await rdTask;
       if (!this.detailVisible || this.detailRepo.id !== repo.id) {
         return;

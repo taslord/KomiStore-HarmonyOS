@@ -5,11 +5,15 @@ import {
   DevicePollResult,
   ForkResult,
   GitHubUser,
+  RawReadme,
+  RawRelease,
+  Release,
   Repo,
   SearchPage,
   ViewerState,
   asNumber,
-  asString
+  asString,
+  toRelease
 } from '../model/Models';
 
 const API_BASE: string = 'https://api.github.com';
@@ -236,6 +240,61 @@ export class GitHub {
       }
     }
     return { items: items, total: asNumber(data.total_count), source: 'github' };
+  }
+
+  /**
+   * 通过 GitHub 官方接口获取仓库的 Release 列表（后端 502/超时时的兜底）。
+   * 返回字段与 Komi 后端一致，直接复用 toRelease 转换。
+   */
+  static async getReleases(owner: string, name: string, token: string): Promise<Release[]> {
+    const path: string = '/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) +
+      '/releases?per_page=50';
+    const res: HttpTextResult = await GitHub.request(http.RequestMethod.GET, path, token, '', 25000);
+    if (res.status === 409) {
+      // 空仓库（还没有任何提交）没有 Release
+      return [];
+    }
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(GitHub.friendlyError(res.status, res.body));
+    }
+    let raw: RawRelease[] = [];
+    try {
+      raw = JSON.parse(res.body) as RawRelease[];
+    } catch (e) {
+      throw new Error('GitHub 返回的版本列表解析失败');
+    }
+    const out: Release[] = [];
+    if (raw !== undefined && raw !== null) {
+      for (let i = 0; i < raw.length; i++) {
+        const r: RawRelease = raw[i];
+        if (r.draft === true) {
+          continue;
+        }
+        out.push(toRelease(r));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 通过 GitHub 官方接口获取仓库 README 的 base64 内容（后端异常时兜底）。
+   * 仓库没有 README 时返回空字符串。
+   */
+  static async getReadmeBase64(owner: string, name: string, token: string): Promise<string> {
+    const path: string = '/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) + '/readme';
+    const res: HttpTextResult = await GitHub.request(http.RequestMethod.GET, path, token, '', 20000);
+    if (res.status === 404) {
+      return '';
+    }
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(GitHub.friendlyError(res.status, res.body));
+    }
+    try {
+      const data: RawReadme = JSON.parse(res.body) as RawReadme;
+      return data.content === undefined || data.content === null ? '' : data.content;
+    } catch (e) {
+      throw new Error('GitHub 返回的 README 解析失败');
+    }
   }
 
   /**
